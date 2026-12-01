@@ -9,6 +9,14 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **`/inputlog` says what reached the message box.** When a dictation
+  tool, password manager or extension fails to put its text in the box, the
+  dashboard can now tell you whether it was sent a paste at all. It keeps a
+  rolling record of pastes, shortcut chords, edits, focus changes and long
+  page stalls around the message box, and `/inputlog` writes that record
+  into the box to send to an agent along with what you saw. Only event
+  types, lengths and timings are recorded, never the text. Also on
+  `__pirouetteInput` in the console.
 - **Roll a chat back out of a blocked turn.** When the provider refuses a
   turn, its error row in the transcript now has a **roll back to before
   this turn** button: the turn leaves the agent's context, from the
