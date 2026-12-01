@@ -32,7 +32,7 @@
 //     joined with `\n`. CSS `white-space: pre` on the wrapper does the
 //     rest.
 
-import { escHtml } from "./render.js";
+import { configureMarked, escHtml } from "./render.js";
 import { safeLinkUrl } from "./content-policy.js";
 
 // ---------- width helpers ----------
@@ -768,6 +768,10 @@ export function renderMarkdownPi(text, width) {
   const normalized = text.replace(/\t/g, "   ");
   let tokens;
   try {
+    // Without this, a chat that only ever renders at a fixed width uses
+    // marked's stock tokenizer, which strikes out text between two single
+    // tildes ("~20 min ... ~$5").
+    configureMarked(marked);
     tokens = marked.lexer(normalized);
   } catch {
     return escHtml(text);
