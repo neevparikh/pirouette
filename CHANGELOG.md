@@ -81,6 +81,12 @@ follow [SemVer](https://semver.org).
 
 ### Changed
 
+- **Pinned widgets start collapsed.** A widget an extension pins above the
+  message box, such as the todo list, used to take one row of the screen
+  per line for as long as the chat lived. A widget of more than one line
+  now shows only its first line (for the todo list, "2/5 completed");
+  click that line to open it and again to fold it. What you open stays
+  open in every chat and is remembered by the browser.
 - **pi 1.5.2.** `@earendil-works/pi-coding-agent` (and the `pi-ai` dev
   dependency) moved from `^0.85.1` to `^1.5.2`, the first line with MCP
   built in. Pi's bash tool now returns a failed command as an error result
