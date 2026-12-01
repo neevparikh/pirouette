@@ -65,6 +65,7 @@ const widgetBlocks = (id = "extension-widgets") =>
 
 beforeEach(() => {
   vi.useFakeTimers();
+  localStorage.clear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -362,9 +363,12 @@ describe("widget envelopes", () => {
     ],
   ]);
 
+  const header = () => widgetBlocks()[0].children[0];
+
   it("paints a widget above the editor with themed spans", () => {
     const surface = setup({ selected: "agent-1" });
     surface.handleEnvelope(widgetEnvelope("agent-1", "todo-list", todoWidget));
+    header().click();
 
     const blocks = widgetBlocks();
     expect(blocks).toHaveLength(1);
@@ -380,10 +384,40 @@ describe("widget envelopes", () => {
     );
   });
 
-  it("keeps one line per widget line", () => {
+  it("shows only the first line of a multi-line widget until it is expanded", () => {
     const surface = setup({ selected: "agent-1" });
     surface.handleEnvelope(widgetEnvelope("agent-1", "todo-list", todoWidget));
+    expect(widgetBlocks()[0].children).toHaveLength(1);
+    expect(widgetBlocks()[0].textContent).toContain("1/3 completed");
+    expect(widgetBlocks()[0].textContent).not.toContain("ship it");
+    expect(header().getAttribute("aria-expanded")).toBe("false");
+
+    header().click();
     expect(widgetBlocks()[0].children).toHaveLength(2);
+    expect(widgetBlocks()[0].textContent).toContain("ship it");
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+
+    header().click();
+    expect(widgetBlocks()[0].children).toHaveLength(1);
+  });
+
+  it("keeps a widget expanded through updates, other chats and reloads", () => {
+    const surface = setup({ selected: "agent-1" });
+    surface.handleEnvelope(widgetEnvelope("agent-1", "todo-list", todoWidget));
+    header().click();
+    surface.handleEnvelope(widgetEnvelope("agent-1", "todo-list", todoWidget));
+    expect(widgetBlocks()[0].children).toHaveLength(2);
+
+    const reloaded = setup({ selected: "agent-2" });
+    reloaded.handleEnvelope(widgetEnvelope("agent-2", "todo-list", todoWidget));
+    expect(widgetBlocks()[0].children).toHaveLength(2);
+  });
+
+  it("gives a one-line widget no toggle", () => {
+    const surface = setup({ selected: "agent-1" });
+    surface.handleEnvelope(widgetEnvelope("agent-1", "w", widget("w", [[{ text: "x" }]])));
+    expect(header().getAttribute("role")).toBeNull();
+    expect(widgetBlocks()[0].textContent).toBe("x");
   });
 
   it("never renders extension text as HTML", () => {
@@ -406,8 +440,9 @@ describe("widget envelopes", () => {
 
   it("keeps a blank line from collapsing", () => {
     const surface = setup({ selected: "agent-1" });
-    surface.handleEnvelope(widgetEnvelope("agent-1", "w", widget("w", [[], [{ text: "x" }]])));
-    expect(widgetBlocks()[0].children[0].textContent).toBe("\u00a0");
+    surface.handleEnvelope(widgetEnvelope("agent-1", "w", widget("w", [[{ text: "x" }], []])));
+    header().click();
+    expect(widgetBlocks()[0].children[1].textContent).toBe("\u00a0");
   });
 
   it("routes belowEditor widgets to the lower strip", () => {

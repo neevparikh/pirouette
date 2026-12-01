@@ -166,6 +166,30 @@ export function todoProgress(widget) {
   return null;
 }
 
+/** localStorage key for the widgets you've expanded, a JSON array of
+ *  widget keys. Widgets start collapsed, so the expanded ones are the
+ *  exception worth remembering. Shared by every chat: expanding the todo
+ *  list is a preference about todo lists, not about one agent. */
+export const WIDGET_EXPANDED_STORAGE_KEY = "pirouette-expanded-widgets";
+
+function loadExpandedWidgets() {
+  try {
+    const raw = globalThis.localStorage?.getItem(WIDGET_EXPANDED_STORAGE_KEY);
+    const keys = JSON.parse(raw || "[]");
+    return new Set(Array.isArray(keys) ? keys.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveExpandedWidgets(keys) {
+  try {
+    globalThis.localStorage?.setItem(WIDGET_EXPANDED_STORAGE_KEY, JSON.stringify([...keys]));
+  } catch {
+    // Storage is unavailable or full: the toggle still works for this page.
+  }
+}
+
 export const WIDGET_BG_CLASS = {
   selectedBg: "bg-base16-300/40",
   userMessageBg: "bg-base16-200",
@@ -256,6 +280,9 @@ export class ExtensionUISurface {
     this.statuses = new Map();
     /** @type {Map<string, Map<string, object>>} agentId -> key -> widget */
     this.widgets = new Map();
+    /** Keys of the widgets shown in full. Any other widget of more than
+     *  one line shows its first line only. */
+    this.expandedWidgets = loadExpandedWidgets();
     /** Called after anything the chat list shows about an agent changes:
      *  queued notifications (`pendingFor`) and todo progress
      *  (`todoProgressFor`). The host repaints the list. */
@@ -592,16 +619,53 @@ export class ExtensionUISurface {
     }
   }
 
+  /** Show a collapsed widget in full, or fold an expanded one back to its
+   *  first line. Remembered across reloads. */
+  toggleWidget(key) {
+    if (this.expandedWidgets.has(key)) this.expandedWidgets.delete(key);
+    else this.expandedWidgets.add(key);
+    saveExpandedWidgets(this.expandedWidgets);
+    this.renderWidgets();
+  }
+
   /** One widget as a block of monospace lines. Text goes in via
-   *  textContent — an extension is not a trusted source of HTML. */
+   *  textContent — an extension is not a trusted source of HTML.
+   *
+   *  A widget of more than one line is collapsed to its first line (for a
+   *  todo list, the "N/M completed" header) until you click that line: a
+   *  pinned list otherwise takes a row of the screen per item for as long
+   *  as the chat lives. */
   buildWidget(widget) {
     const doc = (this.widgetHost ?? this.widgetHostBelow).ownerDocument;
     const block = doc.createElement("div");
     block.className =
       "font-mono text-[11px] leading-5 whitespace-pre overflow-x-auto text-base16-600";
-    block.dataset.widgetKey = String(widget.key ?? "");
-    for (const line of widget.lines ?? []) {
+    const key = String(widget.key ?? "");
+    block.dataset.widgetKey = key;
+    const lines = widget.lines ?? [];
+    const collapsible = lines.length > 1;
+    const expanded = !collapsible || this.expandedWidgets.has(key);
+    if (collapsible) block.dataset.widgetExpanded = String(expanded);
+    for (const [index, line] of (expanded ? lines : lines.slice(0, 1)).entries()) {
       const lineEl = doc.createElement("div");
+      if (collapsible && index === 0) {
+        lineEl.className = "cursor-pointer hover:text-base16-700";
+        lineEl.setAttribute("role", "button");
+        lineEl.setAttribute("tabindex", "0");
+        lineEl.setAttribute("aria-expanded", String(expanded));
+        lineEl.title = expanded ? "Collapse" : `Show all ${lines.length - 1} lines`;
+        lineEl.addEventListener("click", () => this.toggleWidget(key));
+        lineEl.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          this.toggleWidget(key);
+        });
+        const chevron = doc.createElement("span");
+        chevron.className = "text-base16-500";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.textContent = expanded ? "\u25be " : "\u25b8 ";
+        lineEl.appendChild(chevron);
+      }
       const spans = Array.isArray(line) ? line : [];
       for (const span of spans) {
         const classes = [];
