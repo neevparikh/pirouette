@@ -378,6 +378,29 @@ the *next* press is the tell for the blur-and-swallow behaviour above.
 `defaultPrevented: true` means something outside the page claimed the key
 but let it through — the dashboard interrupts anyway.
 
+**When pasted or dictated text doesn't arrive.** Tools that insert text
+for you (dictation apps, password managers, clipboard managers) mostly do it
+by putting the text on the clipboard and sending <kbd>Cmd</kbd>+<kbd>V</kbd>.
+When nothing appears in the message box, type `/inputlog`: it fills the box
+with a record of the pastes, shortcut chords, edits, focus changes and long
+page stalls the dashboard saw recently, which you can send to an agent with
+a note on what happened and when.
+
+```
+14:02:11.530 keydown target=#message-input key=Cmd+V agent=running
+14:02:11.534 paste target=#message-input types=text/plain textLen=212 files=0 agent=running
+14:02:11.536 input target=#message-input inputType=insertFromPaste agent=running
+```
+
+No `keydown` or `paste` line at the time it failed means the page was never
+sent one. A `paste` with `prevented=true`, an unexpected `textLen`, a
+`target` other than `#message-input`, or a `stall` just before it each
+point somewhere different. The record holds event types, lengths and
+timings only, never the text: typing is counted rather than listed, and a
+key is named only when pressed with <kbd>Cmd</kbd> or <kbd>Ctrl</kbd>. It
+lives in the page (`__pirouetteInput` in the console), covers every chat,
+and is lost on reload.
+
 ### Tool calls in chat
 
 Tool inputs and outputs show up to eight lines by default. **Show all**

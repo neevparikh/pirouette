@@ -35,6 +35,7 @@ import { syncMessagePreviews } from "./message-preview.js";
 import { ExtensionUISurface } from "./extension-ui.js";
 import { VimMode } from "./vim.js";
 import { escapeAction } from "./keys.js";
+import { createInputLog, describeInputEvent, formatInputLog, INPUT_LOG_EVENTS } from "./input-log.js";
 import {
   attachmentKind,
   extractEmbeddedImages,
@@ -1170,6 +1171,81 @@ document.addEventListener(
   },
   true,
 );
+
+// --- input log ---
+//
+// "My dictation tool didn't put its text in the box" can't be diagnosed
+// after the fact without knowing what the page was sent. So we keep a
+// rolling record of pastes, shortcut chords, edits and focus changes around
+// the message box (never the text itself: see input-log.js), and `/inputlog`
+// writes it into the box to send to an agent. Also on `__pirouetteInput`.
+const inputLog = createInputLog();
+window.__pirouetteInput = inputLog.entries;
+/** What the page looked like when an event arrived. Only the unusual is
+ *  reported, so a normal entry stays one short line. */
+function inputLogContext(target) {
+  const active = document.activeElement;
+  return {
+    // Focus somewhere other than where the event went.
+    ...(active !== target && { focus: active?.id ? `#${active.id}` : (active?.tagName.toLowerCase() ?? null) }),
+    ...(!document.hasFocus() && { windowUnfocused: true }),
+    ...(vim.isEnabled() && vim.mode !== "insert" && { vim: vim.mode }),
+    ...($input.readOnly && { readOnly: true }),
+    agent: agents.find((a) => a.id === selectedAgentId)?.state ?? null,
+  };
+}
+for (const type of INPUT_LOG_EVENTS) {
+  window.addEventListener(
+    type,
+    (e) => {
+      const onInput = e.target === $input;
+      // Edits and focus changes matter for the message box (and focus for
+      // the window as a whole); chords and pastes matter wherever they
+      // land, since landing somewhere else is itself the finding.
+      if (type === "focus" || type === "blur") {
+        if (!onInput && e.target !== window) return;
+      } else if (type !== "keydown" && type !== "paste" && !onInput) {
+        return;
+      }
+      const entry = describeInputEvent(e);
+      if (!entry) return;
+      const stored = inputLog.record(entry, entry.typing ? {} : inputLogContext(e.target));
+      // Whether anyone cancelled it is only known once dispatch is over.
+      if (!entry.typing) setTimeout(() => e.defaultPrevented && (stored.prevented = true));
+    },
+    true,
+  );
+}
+document.addEventListener("visibilitychange", () => {
+  inputLog.record({ type: "visibility", state: document.visibilityState });
+});
+// A page too busy to handle a paste promptly reads the clipboard late, by
+// which time a tool that restores the old clipboard may have done so.
+try {
+  new PerformanceObserver((list) => {
+    for (const task of list.getEntries()) {
+      if (task.duration >= 200) inputLog.record({ type: "stall", ms: Math.round(task.duration) });
+    }
+  }).observe({ type: "longtask" });
+} catch {
+  // No longtask support (Safari, Firefox): the log just lacks stalls.
+}
+
+/** `/inputlog`: put the log in the message box, to send with a note on
+ *  what went wrong. Not the clipboard, which is often what's under test. */
+function insertInputLog() {
+  const report = formatInputLog(inputLog.entries, {
+    vim: vim.isEnabled() ? vim.mode : "off",
+    browser: navigator.userAgent,
+  });
+  const existing = $input.value.trim();
+  $input.value = `${[existing, report].filter(Boolean).join("\n\n")}\n\n`;
+  autoResize();
+  $input.focus();
+  vim.enterInsertMode();
+  $input.setSelectionRange($input.value.length, $input.value.length);
+}
+
 window.addEventListener("resize", () => {
   updateInputPlaceholder();
   // Re-fit the saved width to the new viewport (never persisting: a
@@ -3645,6 +3721,7 @@ const SLASH_COMMANDS = [
   { name: "resume", description: "Resume a stopped agent", kind: "client", takesArgs: false },
   { name: "copy", description: "Copy last assistant message to clipboard", kind: "client", takesArgs: false },
   { name: "raw", description: "Toggle raw markdown view", kind: "client", takesArgs: false },
+  { name: "inputlog", description: "Put a log of recent pastes and edits in the message box (no text content)", kind: "client", takesArgs: false },
   { name: "outputs", description: "Show only each turn's final message (toggle)", kind: "client", takesArgs: false },
   { name: "model", description: "Open model picker", kind: "client", takesArgs: false },
   { name: "theme", description: "Open theme picker", kind: "client", takesArgs: false },
@@ -3966,6 +4043,9 @@ async function executeSlashCommand(name, args) {
         break;
       case "raw":
         $rawBtn.click();
+        break;
+      case "inputlog":
+        insertInputLog();
         break;
       case "outputs":
         toggleOutputsOnly();
@@ -4344,8 +4424,7 @@ function attachFiles(files) {
 }
 
 $input.addEventListener("paste", (e) => {
-  // Pull file items out of the clipboard payload. Text paste is handled by
-  // the default behavior; we only intercept when files are present.
+  // Pull file items out of the clipboard payload; with none, it's text.
   const items = e.clipboardData?.items;
   if (!items) return;
   const files = [];
@@ -4355,7 +4434,7 @@ $input.addEventListener("paste", (e) => {
     if (file) files.push(file);
   }
   if (files.length === 0) {
-    pasteWithoutEmbeddedImages(e);
+    pasteText(e);
     return;
   }
   // Block default paste so the file's name/junk text doesn't end up in
@@ -4368,14 +4447,27 @@ $input.addEventListener("paste", (e) => {
  *  pastes into one message don't both produce `pasted-image-1.png`. */
 let embeddedImageCount = 0;
 
-/** Text pasted with base64 images in it (Markdown copied from Google Docs)
- *  goes in with a file name in place of each image; the images themselves
- *  are uploaded as files, so the agent can open one if it needs to. They
- *  aren't sent inline: a pasted document's images are usually incidental. */
-function pasteWithoutEmbeddedImages(e) {
+/** Insert pasted text ourselves, from the text this event carries.
+ *
+ *  Leaving it to the browser is not reliable. Chrome reads the clipboard
+ *  once for the `paste` event and again to do the insertion, and when the
+ *  clipboard is rewritten in between, the second read comes back empty: the
+ *  event has the text, `beforeinput` fires with no data, and nothing is
+ *  inserted. Tools that paste for you (dictation, clipboard managers) set
+ *  the clipboard and send the keystroke back to back, so they hit this.
+ *
+ *  Text with base64 images in it (Markdown copied from Google Docs) goes in
+ *  with a file name in place of each image; the images themselves are
+ *  uploaded as files, so the agent can open one if it needs to. They aren't
+ *  sent inline: a pasted document's images are usually incidental. */
+function pasteText(e) {
   const pasted = e.clipboardData?.getData("text/plain") ?? "";
-  const { text, files } = extractEmbeddedImages(pasted, embeddedImageCount + 1);
-  if (text === pasted) return;
+  // Nothing we can insert, a paste something else already claimed, or a
+  // box that isn't taking input: leave it alone.
+  if (!pasted || e.defaultPrevented || $input.readOnly || $input.disabled) return;
+  // The browser's own paste turns Windows and old-Mac line endings into
+  // newlines; inserting by hand has to as well.
+  const { text, files } = extractEmbeddedImages(pasted.replace(/\r\n?/g, "\n"), embeddedImageCount + 1);
   e.preventDefault();
   embeddedImageCount += files.length;
   // execCommand keeps the paste on the textarea's undo stack.
