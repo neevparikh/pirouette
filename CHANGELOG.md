@@ -114,6 +114,11 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **Two "about" tildes no longer strike out the text between them.** A
+  message like "in ~20 min, for ~$5" was rendered with everything between
+  the tildes struck through in chats shown at a fixed width. Only
+  `~~text~~` is a strikethrough now, as in the flow layout.
+
 - **Text pasted by another tool no longer goes missing.** A dictation app
   or clipboard manager that sets the clipboard and sends
   <kbd>Cmd</kbd>+<kbd>V</kbd> straight away could have its paste arrive

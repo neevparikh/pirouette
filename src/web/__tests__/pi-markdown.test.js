@@ -42,6 +42,7 @@ beforeAll(() => {
     lexer: m.lexer.bind(m),
     Tokenizer,
     setOptions: m.setOptions.bind(m),
+    use: m.use.bind(m),
   };
 });
 
@@ -307,6 +308,12 @@ describe("renderMarkdownPi", () => {
     expect(html).toContain("  print(&#39;hi&#39;)");
     expect(html).toContain("pi-code-fence");
     expect(html).toContain("pi-codeblock");
+  });
+  it("leaves single tildes alone and strikes out only ~~text~~", () => {
+    const html = renderMarkdownPi("in ~20-30 min, about ~$5 total, ~~gone~~", 80);
+    expect(html.match(/pi-del/g)).toHaveLength(1);
+    expect(html).toContain('<span class="pi-del">gone</span>');
+    expect(stripSpans(html)).toContain("in ~20-30 min, about ~$5 total, ");
   });
   it("falls back to plain-text escape when marked is unavailable", () => {
     const saved = globalThis.marked;
