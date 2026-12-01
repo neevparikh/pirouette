@@ -108,6 +108,14 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **Text pasted by another tool no longer goes missing.** A dictation app
+  or clipboard manager that sets the clipboard and sends
+  <kbd>Cmd</kbd>+<kbd>V</kbd> straight away could have its paste arrive
+  and insert nothing: Chrome reads the clipboard once for the `paste` event
+  and again to do the insertion, and the second read can come back empty
+  if the clipboard is rewritten in between. The message box now inserts the
+  text the `paste` event itself carries. Undo still works, and line endings
+  are normalised as before.
 - **A compaction with nothing to do no longer looks like a failure.** When
   an agent ran `pru compact` on a short session, or an extension asked for
   a compaction pi had nothing to summarise for, the chat ended on a red

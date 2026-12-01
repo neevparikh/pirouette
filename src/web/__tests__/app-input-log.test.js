@@ -17,7 +17,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 function paste(target, text, { cancel = false } = {}) {
   const e = new Event("paste", { bubbles: true, cancelable: true });
   e.clipboardData = { types: ["text/plain"], items: [{ kind: "string" }], getData: () => text };
-  if (cancel) target.addEventListener("paste", (ev) => ev.preventDefault(), { once: true });
+  // Capture, so it runs before the page's own paste handler.
+  if (cancel) document.addEventListener("paste", (ev) => ev.preventDefault(), { once: true, capture: true });
   target.dispatchEvent(e);
 }
 function type(char) {
@@ -73,7 +74,9 @@ describe("/inputlog", () => {
     expect(lines[1]).toMatch(/^vim=off browser=/);
     expect(lines.slice(2).map((l) => l.replace(/^\S+ /, "").replace(/ \(until \S+\)/, ""))).toEqual([
       "keydown target=#message-input untrusted=true key=Cmd+V agent=running",
-      "paste target=#message-input untrusted=true types=text/plain textLen=19 files=0 agent=running",
+      // The page inserts pasted text itself, hence prevented + its own input.
+      "paste target=#message-input untrusted=true types=text/plain textLen=19 files=0 agent=running prevented=true",
+      "input target=#message-input untrusted=true inputType=(none) agent=running",
       "paste target=#message-input untrusted=true types=text/plain textLen=9 files=0 agent=running prevented=true",
       "paste target=body untrusted=true types=text/plain textLen=9 files=0 focus=#message-input agent=running",
       "input typing x3 target=#message-input untrusted=true",

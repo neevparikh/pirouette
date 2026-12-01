@@ -4424,8 +4424,7 @@ function attachFiles(files) {
 }
 
 $input.addEventListener("paste", (e) => {
-  // Pull file items out of the clipboard payload. Text paste is handled by
-  // the default behavior; we only intercept when files are present.
+  // Pull file items out of the clipboard payload; with none, it's text.
   const items = e.clipboardData?.items;
   if (!items) return;
   const files = [];
@@ -4435,7 +4434,7 @@ $input.addEventListener("paste", (e) => {
     if (file) files.push(file);
   }
   if (files.length === 0) {
-    pasteWithoutEmbeddedImages(e);
+    pasteText(e);
     return;
   }
   // Block default paste so the file's name/junk text doesn't end up in
@@ -4448,14 +4447,27 @@ $input.addEventListener("paste", (e) => {
  *  pastes into one message don't both produce `pasted-image-1.png`. */
 let embeddedImageCount = 0;
 
-/** Text pasted with base64 images in it (Markdown copied from Google Docs)
- *  goes in with a file name in place of each image; the images themselves
- *  are uploaded as files, so the agent can open one if it needs to. They
- *  aren't sent inline: a pasted document's images are usually incidental. */
-function pasteWithoutEmbeddedImages(e) {
+/** Insert pasted text ourselves, from the text this event carries.
+ *
+ *  Leaving it to the browser is not reliable. Chrome reads the clipboard
+ *  once for the `paste` event and again to do the insertion, and when the
+ *  clipboard is rewritten in between, the second read comes back empty: the
+ *  event has the text, `beforeinput` fires with no data, and nothing is
+ *  inserted. Tools that paste for you (dictation, clipboard managers) set
+ *  the clipboard and send the keystroke back to back, so they hit this.
+ *
+ *  Text with base64 images in it (Markdown copied from Google Docs) goes in
+ *  with a file name in place of each image; the images themselves are
+ *  uploaded as files, so the agent can open one if it needs to. They aren't
+ *  sent inline: a pasted document's images are usually incidental. */
+function pasteText(e) {
   const pasted = e.clipboardData?.getData("text/plain") ?? "";
-  const { text, files } = extractEmbeddedImages(pasted, embeddedImageCount + 1);
-  if (text === pasted) return;
+  // Nothing we can insert, a paste something else already claimed, or a
+  // box that isn't taking input: leave it alone.
+  if (!pasted || e.defaultPrevented || $input.readOnly || $input.disabled) return;
+  // The browser's own paste turns Windows and old-Mac line endings into
+  // newlines; inserting by hand has to as well.
+  const { text, files } = extractEmbeddedImages(pasted.replace(/\r\n?/g, "\n"), embeddedImageCount + 1);
   e.preventDefault();
   embeddedImageCount += files.length;
   // execCommand keeps the paste on the textarea's undo stack.
