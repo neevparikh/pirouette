@@ -477,6 +477,37 @@ in the browser) and waits a little longer than the slowest, between 80 and
 400 ms. Until it has seen three it waits 250 ms. `/doubleclick` shows the
 timings and the current wait.
 
+### Keyboard shortcuts
+
+You can read a chat, answer parts of it and move to another chat without
+the mouse. Each shortcut is <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac)
+plus a key, so it works while you are typing in the message box.
+
+| Keys | What it does |
+|---|---|
+| <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd>, or <kbd>Alt</kbd>+<kbd>K</kbd> / <kbd>J</kbd> | Highlight the previous / next passage of the agent's messages |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> (or <kbd>K</kbd> / <kbd>J</kbd>) | Jump to the top of the previous / next agent message |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd>, or <kbd>Alt</kbd>+<kbd>R</kbd> | Quote the highlighted passage in your reply |
+| <kbd>Alt</kbd>+<kbd>[</kbd> / <kbd>]</kbd> | Open the previous / next chat in the sidebar |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> / <kbd>]</kbd> | Go to the previous / next project (its first chat) |
+
+The passages are the same ones the mouse quotes (see "Replying to part of a
+message"). The first <kbd>Alt</kbd>+<kbd>↑</kbd> highlights the last passage
+of the latest message. Quoting leaves the highlight where it is, so you can
+type an answer, move on and quote the next one. The highlight goes away when
+you send, switch chats, or press <kbd>Esc</kbd> while the agent isn't running.
+Chats are stepped through in the order the sidebar shows them, skipping
+collapsed projects and hidden archived chats.
+
+When the cursor isn't in a text box, the letter and bracket keys work
+without <kbd>Alt</kbd> (<kbd>J</kbd>, <kbd>K</kbd>, <kbd>R</kbd>,
+<kbd>[</kbd>, <kbd>]</kbd>, and <kbd>Enter</kbd> unless a button has focus),
+<kbd>I</kbd> or <kbd>/</kbd> puts the cursor in the message box, and
+<kbd>?</kbd> lists the shortcuts. So does `/keys`.
+
+The shortcuts go by the physical key, so on a Mac they replace the symbols
+<kbd>Option</kbd> types with those keys (˚, ∆, ®, “, ‘).
+
 ### Math in chat
 
 The dashboard renders LaTeX math with KaTeX: `\(...\)` or `$...$` inline,
