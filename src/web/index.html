@@ -428,6 +428,8 @@
       /* The hovered block: what a click on it, or on the button, quotes. */
       .quote-target { background: rgb(var(--color-base16-pink) / 0.1); cursor: pointer; }
       .quote-target a { cursor: pointer; }
+      /* The passage the keyboard highlight is on (shortcuts.js). */
+      .kbd-target { background: rgb(var(--color-base16-pink) / 0.25); }
       .pi-md a { color: inherit; text-decoration: none; }
       /* Inline styles. Names mirror pi-tui's theme-color slot names. */
       .pi-strong { font-weight: 700; color: rgb(var(--color-base16-700)); }
@@ -885,6 +887,7 @@
     <link rel="modulepreload" href="extension-ui.js" />
     <link rel="modulepreload" href="vim.js" />
     <link rel="modulepreload" href="keys.js" />
+    <link rel="modulepreload" href="shortcuts.js" />
     <link rel="modulepreload" href="input-log.js" />
     <link rel="modulepreload" href="attachments.js" />
     <link rel="modulepreload" href="host-commands.js" />

@@ -9,6 +9,14 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Keyboard shortcuts for reading, replying and switching chats.** Hold
+  Alt (Option on a Mac): ↑/↓ or K/J move a highlight over the passages of
+  the agent's messages (with Shift, a message at a time), Enter or R quotes
+  the highlighted passage into the message box, `[` / `]` open the previous
+  / next chat in the sidebar, and with Shift the previous / next project.
+  They work while you type; outside a text box the letter and bracket keys
+  work without Alt. `/keys` or `?` lists them. See "Keyboard shortcuts" in
+  the README.
 - **Reply to one part of an agent's message.** Hovering a paragraph, list
   item, code block or other block in an agent's message tints it and shows
   a reply arrow in the margin; clicking either adds that passage to the message box as a `>`

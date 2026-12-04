@@ -36,6 +36,7 @@ import { syncMessagePreviews } from "./message-preview.js";
 import { ExtensionUISurface } from "./extension-ui.js";
 import { VimMode } from "./vim.js";
 import { escapeAction } from "./keys.js";
+import { adjacent, createPassageCursor, shortcutAction, SHORTCUT_HELP } from "./shortcuts.js";
 import { createInputLog, describeInputEvent, formatInputLog, INPUT_LOG_EVENTS } from "./input-log.js";
 import {
   attachmentKind,
@@ -1164,6 +1165,7 @@ document.addEventListener(
     });
     if (escLog.length > ESC_LOG_LIMIT) escLog.shift();
     console.debug("[esc]", action, reason, escLog[escLog.length - 1]);
+    if (reason === "nothing-in-flight") passageCursor.clear();
     if (action !== "interrupt") return;
     // The chord has no useful default (and on some browsers a stale one:
     // Cmd+. was "stop loading" on the Mac), so claim it outright.
@@ -1249,14 +1251,103 @@ function insertInputLog() {
 
 // Each quote lands after whatever is already typed, so one message can
 // answer several passages, from any of the agent's messages.
-const quoteReply = installQuoteReply($messages, (text) => {
+function quoteIntoInput(text) {
   $input.value = appendQuote($input.value, text);
   autoResize();
   $input.focus();
   vim.enterInsertMode();
   $input.setSelectionRange($input.value.length, $input.value.length);
   $input.scrollTop = $input.scrollHeight;
-}, { storage: localStorage });
+}
+const quoteReply = installQuoteReply($messages, quoteIntoInput, { storage: localStorage });
+
+// --- keyboard shortcuts (shortcuts.js) ---
+
+const passageCursor = createPassageCursor($messages);
+
+/** Something is open that owns the keyboard until it closes. */
+function overlayOpen() {
+  const shown = (el) => Boolean(el) && !el.classList.contains("hidden");
+  return (
+    [$extUiModal, $projModal, document.getElementById("host-commands-modal")].some(shown) ||
+    [$mentionPopup, $slashPopup, $modelPicker, $thinkingPicker, $themePicker, $viewPicker].some(shown)
+  );
+}
+
+/** Open the chat above or below the open one, in sidebar order. */
+function stepChat(delta) {
+  const ids = [...$agentList.querySelectorAll("[data-agent-id]")].map((b) => b.dataset.agentId);
+  const id = adjacent(ids, selectedAgentId, delta);
+  if (id) openChatFromKeyboard(id);
+}
+
+/** Move to the project above or below the selected one: to its first chat,
+ *  or just select it when it has none showing. */
+function stepProject(delta) {
+  const names = [...$agentList.querySelectorAll("[data-project-select]")].map((b) => b.dataset.projectSelect);
+  const name = adjacent(names, selectedProjectName, delta);
+  if (!name) return;
+  const first = [...$agentList.querySelectorAll("[data-agent-id]")]
+    .map((b) => b.dataset.agentId)
+    .find((id) => agents.find((a) => a.id === id)?.projectName === name);
+  if (first) openChatFromKeyboard(first);
+  else selectProject(name);
+  [...$agentList.querySelectorAll("[data-project-select]")]
+    .find((b) => b.dataset.projectSelect === name)
+    ?.scrollIntoView?.({ block: "nearest" });
+}
+
+function openChatFromKeyboard(id) {
+  void selectAgent(id);
+  [...$agentList.querySelectorAll("[data-agent-id]")]
+    .find((b) => b.dataset.agentId === id)
+    ?.scrollIntoView?.({ block: "nearest" });
+}
+
+function runShortcut(action) {
+  switch (action) {
+    case "passage-prev":
+    case "passage-next":
+    case "message-prev":
+    case "message-next": {
+      // Moving the highlight scrolls the transcript like the user would.
+      stopFollowingBottom();
+      const delta = action.endsWith("prev") ? -1 : 1;
+      if (action.startsWith("passage")) passageCursor.move(delta);
+      else passageCursor.moveMessage(delta);
+      break;
+    }
+    case "quote": {
+      const text = passageCursor.text();
+      if (text) quoteIntoInput(text);
+      break;
+    }
+    case "chat-prev": stepChat(-1); break;
+    case "chat-next": stepChat(1); break;
+    case "project-prev": stepProject(-1); break;
+    case "project-next": stepProject(1); break;
+    case "focus-input": $input.focus(); break;
+    case "help": alert(SHORTCUT_HELP); break;
+  }
+}
+
+document.addEventListener(
+  "keydown",
+  (e) => {
+    const t = /** @type {HTMLElement | null} */ (e.target);
+    const action = shortcutAction(e, {
+      typing: Boolean(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))),
+      onControl: Boolean(t?.closest?.("button, a, summary, [role=button], [tabindex]")),
+    });
+    if (!action || overlayOpen()) return;
+    // Claimed outright: Option+key would otherwise type a symbol, and vim
+    // mode would see the key too.
+    e.preventDefault();
+    e.stopPropagation();
+    runShortcut(action);
+  },
+  true,
+);
 
 window.addEventListener("resize", () => {
   updateInputPlaceholder();
@@ -2831,6 +2922,7 @@ function renderMessages() {
 
   reconcileBlocks($messages, blocks);
   syncMessagePreviews($messages);
+  passageCursor.restore();
 
   if (stick) scrollToBottom();
 
@@ -3010,6 +3102,7 @@ function scrollToBottom() {
 }
 
 async function selectAgent(id) {
+  if (id !== selectedAgentId) passageCursor.clear();
   selectedAgentId = id;
   writeAgentHash(id);
   // Reopen on the tail of the chat, however far back it was scrolled.
@@ -3199,6 +3292,7 @@ async function sendMessage() {
   // once the turn completes.
   historyLoaded[targetId] = true;
   $input.value = "";
+  passageCursor.clear();
   closeMentionPopup();
   autoResize();
   // After sending, drop back to insert mode so the user is ready to type
@@ -3733,6 +3827,7 @@ const SLASH_COMMANDS = [
   { name: "resume", description: "Resume a stopped agent", kind: "client", takesArgs: false },
   { name: "copy", description: "Copy last assistant message to clipboard", kind: "client", takesArgs: false },
   { name: "raw", description: "Toggle raw markdown view", kind: "client", takesArgs: false },
+  { name: "keys", description: "List the keyboard shortcuts", kind: "client", takesArgs: false },
   { name: "doubleclick", description: "Show how fast you double-click, and how long a click waits before quoting", kind: "client", takesArgs: false },
   { name: "inputlog", description: "Put a log of recent pastes and edits in the message box (no text content)", kind: "client", takesArgs: false },
   { name: "outputs", description: "Show only each turn's final message (toggle)", kind: "client", takesArgs: false },
@@ -4059,6 +4154,9 @@ async function executeSlashCommand(name, args) {
         break;
       case "inputlog":
         insertInputLog();
+        break;
+      case "keys":
+        alert(SHORTCUT_HELP);
         break;
       case "doubleclick":
         alert(quoteReply.timing.describe());
