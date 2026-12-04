@@ -9,6 +9,12 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Reply to one part of an agent's message.** Hovering a paragraph, list
+  item, code block or other block in an agent's message shows a reply arrow
+  in the margin; clicking it adds that passage to the message box as a `>`
+  quote. Quotes accumulate, so one message can answer several passages from
+  several of the agent's messages. With text selected in the block, the
+  arrow quotes only the selection.
 - **`/inputlog` says what reached the message box.** When a dictation
   tool, password manager or extension fails to put its text in the box, the
   dashboard can now tell you whether it was sent a paste at all. It keeps a

@@ -457,6 +457,18 @@ replaced by a file name like `pasted-image-1.png`, and the image is
 uploaded as a file under that name, so the agent can open it if it needs
 to. Remove an image's pill before sending to leave it out.
 
+### Replying to part of a message
+
+Hover a paragraph, list item, heading, code block, table or quote in an
+agent's message and a reply arrow appears in the left margin. Click it and
+that passage is added to the end of the message box as a Markdown `>`
+quote, with the cursor below it for your answer. Do it again, in the same
+message or another one, to answer several passages in one message. Hovering
+the arrow highlights what it will quote; a list item brings its sub-items
+with it. To quote less than a whole block, select the text first and then
+click the arrow. Messages that are still streaming, and the **raw** view,
+have no arrows.
+
 ### Math in chat
 
 The dashboard renders LaTeX math with KaTeX: `\(...\)` or `$...$` inline,

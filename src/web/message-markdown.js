@@ -3,13 +3,13 @@ import { escHtml, enhanceImagePaths, renderMarkdown } from "./render.js";
 import { renderMarkdownPi } from "./pi-markdown.js";
 import { renderMathMarkdown } from "./math-markdown.js";
 
-export function renderMessageMarkdown(text, { widthCols, raw = false, agentId, cursor = "" } = {}) {
+export function renderMessageMarkdown(text, { widthCols, raw = false, agentId, cursor = "", quotable = false } = {}) {
   if (raw) {
     return `<pre class="whitespace-pre-wrap text-base16-600 font-mono">${escHtml(text)}${cursor}</pre>`;
   }
-  const math = renderMathMarkdown(text);
+  const math = renderMathMarkdown(text, { quotable });
   const flow = math !== null || !widthCols;
-  const rendered = math ?? (widthCols ? renderMarkdownPi(text, widthCols) : renderMarkdown(text));
+  const rendered = math ?? (widthCols ? renderMarkdownPi(text, widthCols, { quotable }) : renderMarkdown(text));
   const { html, thumbnails } = agentId
     ? enhanceImagePaths(rendered, agentId)
     : { html: rendered, thumbnails: "" };

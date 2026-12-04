@@ -34,6 +34,7 @@
 
 import { configureMarked, escHtml } from "./render.js";
 import { safeLinkUrl } from "./content-policy.js";
+import { quoteSource } from "./quote-reply.js";
 
 // ---------- width helpers ----------
 
@@ -351,8 +352,28 @@ function runsToHtml(runs) {
   return out;
 }
 
-export function linesToHtml(lines) {
-  return lines.map(runsToHtml).join("\n");
+/** Record on `lines` that they render `token`, so `linesToHtml` can wrap
+ *  them in one span carrying the token's source. Blocks nest (a list item
+ *  holds a sub-list), and the outer one is always marked last. */
+function markQuotable(lines, token) {
+  let last = lines.length - 1;
+  while (last >= 0 && lines[last].length === 0) last--;
+  const text = last >= 0 ? quoteSource(token.raw) : "";
+  if (!text) return;
+  (lines[0].quoteOpen ||= []).unshift(text);
+  lines[last].quoteClose = (lines[last].quoteClose || 0) + 1;
+}
+
+export function linesToHtml(lines, { quotable = false } = {}) {
+  if (!quotable) return lines.map(runsToHtml).join("\n");
+  return lines
+    .map((line) => {
+      const open = (line.quoteOpen || [])
+        .map((text) => `<span class="pi-quotable" data-quote="${escHtml(text)}">`)
+        .join("");
+      return open + runsToHtml(line) + "</span>".repeat(line.quoteClose || 0);
+    })
+    .join("\n");
 }
 
 // ---------- syntax highlighting for code blocks ----------
@@ -436,6 +457,7 @@ function renderList(token, depth, width) {
     const contentWidth = Math.max(1, width - indentLen - bulletWidth);
     const fullWidth = width;
     const itemLines = renderListItem(item.tokens || [], depth, contentWidth, fullWidth);
+    const itemStart = out.length;
     if (itemLines.length === 0) {
       out.push([
         { text: indentStr, classes: [] },
@@ -466,6 +488,7 @@ function renderList(token, depth, width) {
         }
       }
     }
+    markQuotable(out.slice(itemStart), item);
     // Add a blank line between items at the top level (depth 0) to
     // give lists the same "breathing room" pi-cli has -- compare
     // dense `- a\n- b\n- c` to spaced `- a\n\n- b\n\n- c`. Nested
@@ -742,6 +765,8 @@ function renderBlock(token, width, nextType) {
         );
       }
   }
+  // A list is quoted an item at a time.
+  if (token.type !== "list" && token.type !== "space") markQuotable(lines, token);
   return lines;
 }
 
@@ -754,9 +779,11 @@ function renderBlock(token, width, nextType) {
  *
  * @param {string} text  markdown source
  * @param {number} width target width in monospace cells (>= 20)
+ * @param {{ quotable?: boolean }} [opts] wrap each block in a span carrying
+ *   its markdown source (see quote-reply.js)
  * @returns {string} HTML, with `\n` line separators and inline `<span class="pi-*">`s.
  */
-export function renderMarkdownPi(text, width) {
+export function renderMarkdownPi(text, width, opts) {
   const marked = globalThis.marked;
   if (!text) return "";
   if (!marked) {
@@ -784,5 +811,5 @@ export function renderMarkdownPi(text, width) {
   }
   // Drop trailing empties so the bubble doesn't end with blank rows.
   while (lines.length && lines[lines.length - 1].length === 0) lines.pop();
-  return linesToHtml(lines);
+  return linesToHtml(lines, opts);
 }
