@@ -23,6 +23,10 @@ describe("shortcutAction", () => {
     expect(alt("BracketLeft")).toBe("project-prev");
     expect(alt("BracketRight")).toBe("project-next");
     expect(alt("Enter")).toBeNull();
+    expect(alt("KeyA")).toBe("archive");
+    expect(shortcutAction(key("KeyA", { altKey: true }), { typing: true })).toBeNull();
+    expect(shortcutAction(key("KeyA", { shiftKey: true }))).toBe("archive");
+    expect(shortcutAction(key("KeyA", { shiftKey: true }), { typing: true })).toBeNull();
   });
 
   it("leaves plain typing, Cmd/Ctrl chords, AltGr and IME input alone", () => {

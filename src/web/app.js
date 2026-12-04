@@ -1297,6 +1297,18 @@ function stepProject(delta) {
     ?.scrollIntoView?.({ block: "nearest" });
 }
 
+/** Archive the open chat and move on to the one below it (above, at the
+ *  end of the list), or bring it back if it is already archived. */
+function toggleArchiveFromKeyboard() {
+  const agent = agents.find((a) => a.id === selectedAgentId);
+  if (!agent) return;
+  if (agent.archived) return void setAgentArchived(agent.id, false);
+  const ids = [...$agentList.querySelectorAll("[data-agent-id]")].map((b) => b.dataset.agentId);
+  const next = adjacent(ids, agent.id, 1) ?? adjacent(ids, agent.id, -1);
+  void setAgentArchived(agent.id, true);
+  if (next) openChatFromKeyboard(next);
+}
+
 function openChatFromKeyboard(id) {
   void selectAgent(id);
   [...$agentList.querySelectorAll("[data-agent-id]")]
@@ -1326,6 +1338,7 @@ function runShortcut(action) {
     case "chat-next": stepChat(1); break;
     case "project-prev": stepProject(-1); break;
     case "project-next": stepProject(1); break;
+    case "archive": toggleArchiveFromKeyboard(); break;
     case "focus-input": $input.focus(); break;
     case "help": alert(SHORTCUT_HELP); break;
   }
