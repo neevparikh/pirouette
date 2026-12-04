@@ -1,8 +1,8 @@
 // Reply to one part of an assistant message. The markdown renderers stamp
 // each paragraph, list item, code block, table, … with its markdown source
-// in `data-quote`; hovering one shows a reply button in the row's left
-// gutter, and clicking it appends that source to the message box as a
-// `> ` blockquote.
+// in `data-quote`; hovering one tints it and shows a reply button in the
+// row's left gutter, and clicking the block or the button appends that
+// source to the message box as a `> ` blockquote.
 
 /** A block token's markdown source, ready to be quoted. */
 export function quoteSource(raw) {
@@ -45,6 +45,8 @@ export function quotableAt(row, clientY) {
   return best;
 }
 
+export const CLICK_DELAY_MS = 250;
+
 const ICON =
   '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5 2.5 7.5l4 4"/><path d="M2.5 7.5h6a5 5 0 0 1 5 5"/></svg>';
 
@@ -55,7 +57,7 @@ export function installQuoteReply($messages, onQuote) {
   btn.type = "button";
   btn.id = "quote-reply-btn";
   btn.className = "hidden";
-  btn.title = "Quote in your reply (quotes just the selection, if you've selected text in it)";
+  btn.title = "Quote in your reply (quotes just the selection, if you've selected text in it). Clicking the text itself also quotes it.";
   btn.setAttribute("aria-label", "Quote in your reply");
   btn.innerHTML = ICON;
   document.body.appendChild(btn);
@@ -78,6 +80,7 @@ export function installQuoteReply($messages, onQuote) {
     if (el !== current) {
       hide();
       current = el;
+      el.classList.add("quote-target");
     }
     const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20;
     const rowLeft = row.getBoundingClientRect().left;
@@ -96,10 +99,25 @@ export function installQuoteReply($messages, onQuote) {
   $messages.addEventListener("mouseleave", (e) => {
     if (e.relatedTarget !== btn && !btn.contains(e.relatedTarget)) hide();
   });
-  btn.addEventListener("mouseenter", () => current?.classList.add("quote-target"));
   btn.addEventListener("mouseleave", (e) => {
-    current?.classList.remove("quote-target");
     if (!$messages.contains(e.relatedTarget)) hide();
+  });
+
+  // A click on the text quotes its block. Not the click that ends a drag
+  // selection, nor the first of a double-click (which selects a word), so
+  // the quote waits out the double-click interval.
+  let pending = 0;
+  $messages.addEventListener("click", (e) => {
+    clearTimeout(pending);
+    if (e.detail > 1 || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.target.closest("a, button, img, summary, [data-toggle]")) return;
+    const el = e.target.closest("[data-quote]");
+    if (!el || !el.closest(".pi-row-assistant") || !$messages.contains(el)) return;
+    if (!window.getSelection?.()?.isCollapsed) return;
+    const text = el.getAttribute("data-quote");
+    pending = setTimeout(() => {
+      if (text && window.getSelection?.()?.isCollapsed !== false) onQuote(text);
+    }, CLICK_DELAY_MS);
   });
   // Keep the text selection (and the message box's focus) through the click.
   btn.addEventListener("mousedown", (e) => e.preventDefault());
