@@ -414,8 +414,9 @@
       }
       #quote-reply-btn.hidden { display: none; }
       #quote-reply-btn:hover { color: rgb(var(--color-base16-pink)); }
-      /* What the button would quote, shown while the pointer is on it. */
-      .quote-target { background: rgb(var(--color-base16-pink) / 0.12); }
+      /* The hovered block: what a click on it, or on the button, quotes. */
+      .quote-target { background: rgb(var(--color-base16-pink) / 0.1); cursor: pointer; }
+      .quote-target a { cursor: pointer; }
       .pi-md a { color: inherit; text-decoration: none; }
       /* Inline styles. Names mirror pi-tui's theme-color slot names. */
       .pi-strong { font-weight: 700; color: rgb(var(--color-base16-700)); }

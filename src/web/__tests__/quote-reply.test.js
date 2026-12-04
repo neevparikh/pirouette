@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderMessageMarkdown } from "../message-markdown.js";
-import { appendQuote, installQuoteReply, quotableAt, quoteSource, unwrapSelection } from "../quote-reply.js";
+import { appendQuote, CLICK_DELAY_MS, installQuoteReply, quotableAt, quoteSource, unwrapSelection } from "../quote-reply.js";
 
 /** Rendered assistant message → [visible text, quoted source] per block. */
 function blocks(markdown, widthCols = 40) {
@@ -114,6 +114,36 @@ describe("the reply button", () => {
     hover(inner, 130);
     hover(messages.querySelector(".pi-row-user span"), 130);
     expect(btn.classList.contains("hidden")).toBe(true);
+  });
+
+  it("quotes a block when its text is clicked, but not on a double-click or a drag selection", () => {
+    vi.useFakeTimers();
+    try {
+      const click = (el, detail = 1) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+      window.getSelection().removeAllRanges();
+      click(inner);
+      expect(onQuote).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(CLICK_DELAY_MS);
+      expect(onQuote).toHaveBeenCalledWith("- inner");
+
+      onQuote.mockClear();
+      click(inner);
+      click(inner, 2);
+      click(messages.querySelector(".pi-row-user span"));
+      click(messages.firstChild);
+      vi.advanceTimersByTime(CLICK_DELAY_MS);
+      expect(onQuote).not.toHaveBeenCalled();
+
+      const range = document.createRange();
+      range.selectNodeContents(inner);
+      window.getSelection().addRange(range);
+      click(inner);
+      vi.advanceTimersByTime(CLICK_DELAY_MS);
+      expect(onQuote).not.toHaveBeenCalled();
+    } finally {
+      window.getSelection().removeAllRanges();
+      vi.useRealTimers();
+    }
   });
 
   it("quotes only the selection when text in the block is selected", () => {
