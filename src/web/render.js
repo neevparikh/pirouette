@@ -629,8 +629,10 @@ export const STICK_TO_BOTTOM_SLACK = 40;
  *    - Moved up since we last looked: not following. Our own jumps only
  *      ever go *down* to the bottom, so an upward move is the user (wheel,
  *      touch, keyboard, scrollbar drag) asking to read history. Exception:
- *      the content shrank and the browser clamped `scrollTop` to the new
- *      bottom — that's not the user.
+ *      the furthest the view can scroll got smaller and the browser clamped
+ *      `scrollTop` to the new bottom — that's not the user. It happens when
+ *      the content shrinks, and when the viewport grows: the message box
+ *      collapsing back to one line after a multi-line prompt is sent.
  *    - Moved down into the last `slack` px: following again. This is how
  *      you re-attach — scroll back down to the end.
  *    - Anything else: unchanged.
@@ -648,13 +650,17 @@ export function nextFollowState({
   scrollHeight,
   lastScrollHeight,
   clientHeight,
+  lastClientHeight = clientHeight,
   slack = STICK_TO_BOTTOM_SLACK,
 }) {
   const nearBottom = scrollHeight - scrollTop - clientHeight < slack;
   if (lastScrollTop == null) return following || nearBottom;
   const moved = scrollTop - lastScrollTop;
   if (moved < -1) {
-    const clamped = nearBottom && lastScrollHeight != null && scrollHeight < lastScrollHeight;
+    const clamped =
+      nearBottom &&
+      lastScrollHeight != null &&
+      scrollHeight - clientHeight < lastScrollHeight - (lastClientHeight ?? clientHeight);
     return clamped ? following : false;
   }
   if (moved > 1 && nearBottom) return true;

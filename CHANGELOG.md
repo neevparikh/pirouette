@@ -131,6 +131,12 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **The chat stays at the bottom after you send a multi-line message.**
+  When the message box shrank back to one line the transcript could stop
+  following new output, leaving the reply below the fold. Sending a
+  message now always shows it, and the end of the transcript stays in view
+  as the message box grows while you type.
+
 - **Two "about" tildes no longer strike out the text between them.** A
   message like "in ~20 min, for ~$5" was rendered with everything between
   the tildes struck through in chats shown at a fixed width. Only
