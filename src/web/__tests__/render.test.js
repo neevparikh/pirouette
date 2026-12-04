@@ -591,6 +591,22 @@ describe("nextFollowState", () => {
     ).toBe(true);
   });
 
+  it("keeps following when the viewport grows and the browser clamps scrollTop", () => {
+    // A multi-line prompt is sent and the message box collapses to one
+    // line: the transcript gets 100px taller without its content changing.
+    expect(
+      nextFollowState({
+        following: true,
+        lastScrollTop: 5000 - 700,
+        scrollTop: 5000 - 800,
+        scrollHeight: 5000,
+        lastScrollHeight: 5000,
+        clientHeight: 800,
+        lastClientHeight: 700,
+      }),
+    ).toBe(true);
+  });
+
   it("follows at the bottom when there's no previous position yet", () => {
     expect(
       nextFollowState({

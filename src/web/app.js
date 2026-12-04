@@ -1390,6 +1390,10 @@ window.addEventListener("resize", () => {
 // the column count by a meaningful amount (pixel-level jitter from
 // scrollbar appearing/disappearing, etc).
 const _piMdResizeObserver = new ResizeObserver(() => {
+  // The viewport changed height under a reader who was at the bottom (the
+  // message box grew a line, the queue strip appeared): keep the end of
+  // the transcript in view rather than sliding it under the input bar.
+  if (isFollowingBottom()) jumpToBottom();
   // Skip the very first tick (the observer fires once on attach with
   // the initial size; renderMessages will already have used that
   // width via its own measureBubbleWidthCols call).
@@ -2757,6 +2761,7 @@ let followBottom = true;
  *  by the user can be told apart from our own jumps (which only go down). */
 let lastScrollTop = null;
 let lastScrollHeight = null;
+let lastClientHeight = null;
 
 /** Fold the current scroll position into `followBottom` and return it.
  *  Called on every `scroll` event and again right before any auto-scroll,
@@ -2770,9 +2775,11 @@ function isFollowingBottom() {
     scrollHeight: $messages.scrollHeight,
     lastScrollHeight,
     clientHeight: $messages.clientHeight,
+    lastClientHeight,
   });
   lastScrollTop = $messages.scrollTop;
   lastScrollHeight = $messages.scrollHeight;
+  lastClientHeight = $messages.clientHeight;
   return followBottom;
 }
 
@@ -2782,6 +2789,7 @@ function jumpToBottom() {
   $messages.scrollTop = $messages.scrollHeight;
   lastScrollTop = $messages.scrollTop;
   lastScrollHeight = $messages.scrollHeight;
+  lastClientHeight = $messages.clientHeight;
 }
 
 /** The user signalled they want to read history: stop following now,
@@ -3126,6 +3134,7 @@ async function selectAgent(id) {
   followBottom = true;
   lastScrollTop = null;
   lastScrollHeight = null;
+  lastClientHeight = null;
   // Park the previous agent's toasts, paint this agent's status pills and
   // release anything that queued up while we were looking elsewhere.
   extensionUI.setSelectedAgent(id);
@@ -3330,7 +3339,11 @@ async function sendMessage() {
 
   // Auto-focus the new agent so the chat view follows.
   if (targetId !== selectedAgentId) await selectAgent(targetId);
-  else renderMessages();
+  else {
+    // Show the message just sent, wherever the transcript was scrolled to.
+    pinBottomAgentId = targetId;
+    renderMessages();
+  }
 
   try {
     const res = await fetch(`/api/agents/${targetId}/message`, {
@@ -4863,6 +4876,7 @@ function showOlderMessages(count) {
       $messages.scrollTop += delta;
       lastScrollTop = $messages.scrollTop;
       lastScrollHeight = $messages.scrollHeight;
+      lastClientHeight = $messages.clientHeight;
     }
   }
 }
