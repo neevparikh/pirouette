@@ -395,9 +395,16 @@
         white-space: pre;
         margin: 0;
         background: none;
-        padding: 0;
+        /* `overflow-x: auto` makes the box scroll vertically too, and the
+           block padding of a `.pi-quotable` on the last line reaches below
+           the content box. Padding gives it room, the negative margin
+           keeps the layout where it was, and `overflow-y: hidden` covers
+           fonts tall enough to reach past the padding. */
+        padding: 0.2em 0;
+        margin-block: -0.2em;
         color: rgb(var(--color-base16-600));
         overflow-x: auto;
+        overflow-y: hidden;
       }
       /* Reply-to-this-block button (quote-reply.js): one element, moved
          into the left gutter of whichever assistant block is hovered. */
