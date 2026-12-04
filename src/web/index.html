@@ -399,6 +399,23 @@
         color: rgb(var(--color-base16-600));
         overflow-x: auto;
       }
+      /* Reply-to-this-block button (quote-reply.js): one element, moved
+         into the left gutter of whichever assistant block is hovered. */
+      #quote-reply-btn {
+        position: fixed;
+        z-index: 20;
+        width: 1rem; /* the row's left padding */
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: rgb(var(--color-base16-500));
+        cursor: pointer;
+      }
+      #quote-reply-btn.hidden { display: none; }
+      #quote-reply-btn:hover { color: rgb(var(--color-base16-pink)); }
+      /* What the button would quote, shown while the pointer is on it. */
+      .quote-target { background: rgb(var(--color-base16-pink) / 0.12); }
       .pi-md a { color: inherit; text-decoration: none; }
       /* Inline styles. Names mirror pi-tui's theme-color slot names. */
       .pi-strong { font-weight: 700; color: rgb(var(--color-base16-700)); }
@@ -851,6 +868,7 @@
     <link rel="modulepreload" href="message-markdown.js" />
     <link rel="modulepreload" href="pi-markdown.js" />
     <link rel="modulepreload" href="math-markdown.js" />
+    <link rel="modulepreload" href="quote-reply.js" />
     <link rel="modulepreload" href="message-preview.js" />
     <link rel="modulepreload" href="extension-ui.js" />
     <link rel="modulepreload" href="vim.js" />

@@ -443,6 +443,7 @@ export function renderMessage(msg, idx, expandedItems, opts) {
       widthCols: opts?.widthCols,
       raw: rawAssistant,
       agentId: opts?.agentId,
+      quotable: true,
     });
     return `
       <div class="message-enter pi-row pi-row-assistant px-4 py-1.5" data-msg-key="${wrapKey}">

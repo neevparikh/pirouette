@@ -31,6 +31,7 @@ import {
   STREAMING_THINKING_KEY,
 } from "./transcript.js";
 import { renderMessageMarkdown } from "./message-markdown.js";
+import { appendQuote, installQuoteReply } from "./quote-reply.js";
 import { syncMessagePreviews } from "./message-preview.js";
 import { ExtensionUISurface } from "./extension-ui.js";
 import { VimMode } from "./vim.js";
@@ -1245,6 +1246,17 @@ function insertInputLog() {
   vim.enterInsertMode();
   $input.setSelectionRange($input.value.length, $input.value.length);
 }
+
+// Each quote lands after whatever is already typed, so one message can
+// answer several passages, from any of the agent's messages.
+installQuoteReply($messages, (text) => {
+  $input.value = appendQuote($input.value, text);
+  autoResize();
+  $input.focus();
+  vim.enterInsertMode();
+  $input.setSelectionRange($input.value.length, $input.value.length);
+  $input.scrollTop = $input.scrollHeight;
+});
 
 window.addEventListener("resize", () => {
   updateInputPlaceholder();

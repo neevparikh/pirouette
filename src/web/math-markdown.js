@@ -2,6 +2,7 @@
 // monospace cells. Messages with math use the existing .md styles; other
 // messages keep the terminal renderer, including its box-drawing tables.
 import { configureMarked, escHtml } from "./render.js";
+import { quoteSource } from "./quote-reply.js";
 
 // Scan before Markdown unescapes \( and \[ or treats TeX underscores as
 // emphasis. Marked's code/link tokenizers still own code and destinations.
@@ -101,9 +102,36 @@ function getMathMarked() {
   return mathMarked;
 }
 
+function listItems(token, out = []) {
+  for (const item of token.items || []) {
+    out.push(item);
+    for (const child of item.tokens || []) listItems(child, out);
+  }
+  if (token.type !== "list") for (const child of token.tokens || []) listItems(child, out);
+  return out;
+}
+
+/** One top-level block's HTML, with its markdown source stamped on its
+ *  element (on each `<li>`, for a list) for quote-reply.js. Source HTML is
+ *  escaped by the renderer, so a literal `<li>` is always a list item. */
+function parseQuotable(marked, token) {
+  const html = marked.parser([token]);
+  const attr = (raw) => {
+    const text = quoteSource(raw);
+    return text ? ` data-quote="${escHtml(text)}"` : "";
+  };
+  if (token.type === "list") {
+    const items = listItems(token);
+    if ((html.match(/<li>/g) || []).length !== items.length) return html;
+    let i = 0;
+    return html.replace(/<li>/g, () => `<li${attr(items[i++].raw)}>`);
+  }
+  return html.replace(/^<[a-z0-9]+/i, (tag) => tag + attr(token.raw));
+}
+
 /** Return sanitized flow-layout HTML, or null when there is no math.
  *  A tokenizer (not a regexp substitution) keeps code and URLs literal. */
-export function renderMathMarkdown(text) {
+export function renderMathMarkdown(text, { quotable = false } = {}) {
   if (!text || !/\\[([]|\$/.test(text) || !globalThis.DOMPurify) return null;
   const marked = getMathMarked();
   if (!marked) return null;
@@ -114,7 +142,12 @@ export function renderMathMarkdown(text) {
       if (token.type === "mathInline" || token.type === "mathBlock") hasMath = true;
     });
     if (!hasMath) return null;
-    return globalThis.DOMPurify.sanitize(marked.parser(tokens), {
+    // Parsed a block at a time, a run of top-level text tokens would no
+    // longer merge into one paragraph.
+    const html = quotable && !tokens.some((t) => t.type === "text")
+      ? tokens.map((t) => parseQuotable(marked, t)).join("")
+      : marked.parser(tokens);
+    return globalThis.DOMPurify.sanitize(html, {
       ADD_ATTR: ["target"],
       // KaTeX includes the source in a MathML annotation for accessibility
       // and copy tools. Without these, sanitization unwraps it into visible
