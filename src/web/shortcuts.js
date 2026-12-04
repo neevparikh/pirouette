@@ -35,6 +35,7 @@ export const SHORTCUT_HELP = [
   "Alt+Enter  (or R)   quote the highlighted passage in your reply",
   "Alt+[ / Alt+]   previous / next chat in the sidebar",
   "Alt+Shift+[ / ]   previous / next project",
+  "Alt+Shift+A   archive the open chat and move to the next one (unarchive it, if it is archived)",
   "",
   "Without Alt only:  I or /  put the cursor in the message box,  ?  show this list",
   "Esc  interrupt the agent; when it isn't running, clear the highlight",
@@ -60,6 +61,8 @@ export function shortcutAction(e, { typing = false, onControl = false } = {}) {
     if (e.code === "Slash" && e.shiftKey) return "help";
     if (!e.shiftKey && BARE_ONLY[e.code]) return BARE_ONLY[e.code];
   }
+  // Shift only: a slip of the finger shouldn't put a chat away.
+  if (e.code === "KeyA") return e.shiftKey ? "archive" : null;
   const action = ACTIONS[e.code];
   if (!action) return null;
   return e.shiftKey ? SHIFTED[action] ?? null : action;

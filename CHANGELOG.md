@@ -14,6 +14,7 @@ follow [SemVer](https://semver.org).
   the agent's messages (with Shift, a message at a time), Enter or R quotes
   the highlighted passage into the message box, `[` / `]` open the previous
   / next chat in the sidebar, and with Shift the previous / next project.
+  Shift+A archives the open chat and opens the next one.
   They work while you type; outside a text box the letter and bracket keys
   work without Alt. `/keys` or `?` lists them. See "Keyboard shortcuts" in
   the README.

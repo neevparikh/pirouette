@@ -490,6 +490,7 @@ plus a key, so it works while you are typing in the message box.
 | <kbd>Alt</kbd>+<kbd>Enter</kbd>, or <kbd>Alt</kbd>+<kbd>R</kbd> | Quote the highlighted passage in your reply |
 | <kbd>Alt</kbd>+<kbd>[</kbd> / <kbd>]</kbd> | Open the previous / next chat in the sidebar |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> / <kbd>]</kbd> | Go to the previous / next project (its first chat) |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> | Archive the open chat and open the next one in the sidebar; on an archived chat, unarchive it |
 
 The passages are the same ones the mouse quotes (see "Replying to part of a
 message"). The first <kbd>Alt</kbd>+<kbd>↑</kbd> highlights the last passage
@@ -501,7 +502,7 @@ collapsed projects and hidden archived chats.
 
 When the cursor isn't in a text box, the letter and bracket keys work
 without <kbd>Alt</kbd> (<kbd>J</kbd>, <kbd>K</kbd>, <kbd>R</kbd>,
-<kbd>[</kbd>, <kbd>]</kbd>, and <kbd>Enter</kbd> unless a button has focus),
+<kbd>[</kbd>, <kbd>]</kbd>, <kbd>Shift</kbd>+<kbd>A</kbd>, and <kbd>Enter</kbd> unless a button has focus),
 <kbd>I</kbd> or <kbd>/</kbd> puts the cursor in the message box, and
 <kbd>?</kbd> lists the shortcuts. So does `/keys`.
 

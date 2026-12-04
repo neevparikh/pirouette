@@ -97,6 +97,26 @@ describe("keyboard shortcuts", () => {
     expect(openChat()).toContain("a-two");
   });
 
+  it("archives the open chat and moves to the next one", async () => {
+    expect(openChat()).toContain("a-two");
+    alt("KeyA", { shiftKey: true });
+    expect(openChat()).toContain("s-one");
+    expect(document.querySelector('[data-agent-id="a-two"]')).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/agents/a-two/archive", expect.objectContaining({ body: '{"archived":true}' }));
+    // Last in the list: fall back to the one above.
+    alt("KeyA", { shiftKey: true });
+    expect(openChat()).toContain("a-one");
+    // An archived chat that is showing comes back instead.
+    document.getElementById("show-archived-btn").click();
+    alt("BracketRight");
+    expect(openChat()).toContain("a-two");
+    alt("KeyA", { shiftKey: true });
+    expect(fetch).toHaveBeenCalledWith("/api/agents/a-two/archive", expect.objectContaining({ body: '{"archived":false}' }));
+    expect(openChat()).toContain("a-two");
+    alt("BracketLeft");
+    alt("BracketRight");
+  });
+
   it("stands down while a picker is open", () => {
     document.getElementById("agent-view-btn").click();
     const e = alt("BracketLeft");
