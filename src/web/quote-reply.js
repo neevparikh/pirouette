@@ -1,6 +1,6 @@
 // Reply to one part of an assistant message. The markdown renderers stamp
 // each paragraph, list item, code block, table, … with its markdown source
-// in `data-quote`; hovering one tints it and shows a reply button in the
+// in `data-quote`; hovering its text tints it and shows a reply button in the
 // row's left gutter, and clicking the block or the button appends that
 // source to the message box as a `> ` blockquote.
 
@@ -28,31 +28,61 @@ export function unwrapSelection(text) {
   return text.trim().split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ")).join("\n\n");
 }
 
-/** The innermost quotable block in `row` on the pointer's line. Chosen by
- *  height, not by hit-testing: a block's box includes the space right of a
- *  short line and the pointer may be in the gutter, on the button. */
-export function quotableAt(row, clientY) {
-  let best = null;
-  let bestHeight = Infinity;
-  for (const el of row.querySelectorAll("[data-quote]")) {
-    const r = el.getBoundingClientRect();
-    if (clientY < r.top || clientY >= r.bottom) continue;
-    if (r.height < bestHeight) {
-      best = el;
-      bestHeight = r.height;
-    }
-  }
-  return best;
+/** The quotable block whose text is under the pointer, if any. A block
+ *  element is as wide as its row, so one in a flow-layout message also has to
+ *  be hit within the width its text takes up. */
+export function quotableUnder(target, x) {
+  const el = target?.closest?.("[data-quote]");
+  if (!el || !el.closest(".pi-row-assistant")) return null;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const text = range.getBoundingClientRect?.();
+  return text?.width && x > text.right + 4 ? null : el;
 }
 
-export const CLICK_DELAY_MS = 250;
+const DEFAULT_CLICK_DELAY_MS = 250;
+const STORAGE_KEY = "pirouette-double-click-gaps";
+
+/** How long a click on a block waits before quoting it, in case it is the
+ *  first half of a double-click. Browsers don't expose the system's
+ *  double-click time, so this learns the user's: it keeps the gap (first
+ *  click → second press) of their last ten double-clicks anywhere on the
+ *  page, and waits a little longer than the slowest of them. */
+export function createDoubleClickTiming(storage) {
+  let gaps = [];
+  try {
+    const saved = JSON.parse(storage?.getItem(STORAGE_KEY) || "[]");
+    if (Array.isArray(saved)) gaps = saved.filter((n) => Number.isFinite(n) && n > 0).slice(-10);
+  } catch { /* unreadable storage: start over */ }
+  return {
+    record(ms) {
+      if (!(ms > 0 && ms < 1000)) return;
+      gaps = [...gaps, Math.round(ms)].slice(-10);
+      try { storage?.setItem(STORAGE_KEY, JSON.stringify(gaps)); } catch { /* private mode */ }
+    },
+    gaps: () => [...gaps],
+    delay() {
+      if (gaps.length < 3) return DEFAULT_CLICK_DELAY_MS;
+      return Math.min(400, Math.max(80, Math.round(Math.max(...gaps) * 1.25) + 20));
+    },
+    describe() {
+      if (!gaps.length) {
+        return `No double-clicks measured yet. Double-click a few words anywhere on the page and run this again.\n\nA click on a block waits ${this.delay()} ms before quoting it.`;
+      }
+      const need = gaps.length < 3 ? ` (the default; it adapts after ${3 - gaps.length} more)` : "";
+      return `Your last ${gaps.length} double-click${gaps.length === 1 ? "" : "s"}: ${gaps.join(", ")} ms between the first click and the second press (slowest ${Math.max(...gaps)} ms).\n\nA click on a block waits ${this.delay()} ms before quoting it${need}.`;
+    },
+  };
+}
 
 const ICON =
   '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5 2.5 7.5l4 4"/><path d="M2.5 7.5h6a5 5 0 0 1 5 5"/></svg>';
 
 /** @param {HTMLElement} $messages  the scrolling transcript
- *  @param {(text: string) => void} onQuote */
-export function installQuoteReply($messages, onQuote) {
+ *  @param {(text: string) => void} onQuote
+ *  @returns {{ timing: ReturnType<typeof createDoubleClickTiming> }} */
+export function installQuoteReply($messages, onQuote, { storage } = {}) {
+  const timing = createDoubleClickTiming(storage);
   const btn = document.createElement("button");
   btn.type = "button";
   btn.id = "quote-reply-btn";
@@ -74,9 +104,14 @@ export function installQuoteReply($messages, onQuote) {
   function update() {
     const under = pointer && document.elementFromPoint(pointer.x, pointer.y);
     if (under === btn || btn.contains(under)) return;
-    const row = under?.closest?.(".pi-row-assistant");
-    const el = row && $messages.contains(row) ? quotableAt(row, pointer.y) : null;
+    let el = pointer && $messages.contains(under) ? quotableUnder(under, pointer.x) : null;
+    // On the way from the text to the button the pointer crosses the gutter.
+    if (!el && current?.isConnected && $messages.contains(under)) {
+      const r = current.getBoundingClientRect();
+      if (pointer.y >= r.top && pointer.y < r.bottom && pointer.x < r.left) el = current;
+    }
     if (!el) return hide();
+    const row = el.closest(".pi-row-assistant");
     if (el !== current) {
       hide();
       current = el;
@@ -105,19 +140,28 @@ export function installQuoteReply($messages, onQuote) {
 
   // A click on the text quotes its block. Not the click that ends a drag
   // selection, nor the first of a double-click (which selects a word), so
-  // the quote waits out the double-click interval.
+  // the quote waits to see whether a second press follows.
   let pending = 0;
+  let firstClickAt = 0;
+  document.addEventListener("click", (e) => {
+    if (e.detail === 1) firstClickAt = e.timeStamp;
+  }, true);
+  document.addEventListener("mousedown", (e) => {
+    if (e.detail !== 2) return;
+    clearTimeout(pending);
+    if (firstClickAt) timing.record(e.timeStamp - firstClickAt);
+  }, true);
   $messages.addEventListener("click", (e) => {
     clearTimeout(pending);
     if (e.detail > 1 || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (e.target.closest("a, button, img, summary, [data-toggle]")) return;
-    const el = e.target.closest("[data-quote]");
-    if (!el || !el.closest(".pi-row-assistant") || !$messages.contains(el)) return;
+    const el = quotableUnder(e.target, e.clientX);
+    if (!el || !$messages.contains(el)) return;
     if (!window.getSelection?.()?.isCollapsed) return;
     const text = el.getAttribute("data-quote");
     pending = setTimeout(() => {
       if (text && window.getSelection?.()?.isCollapsed !== false) onQuote(text);
-    }, CLICK_DELAY_MS);
+    }, timing.delay());
   });
   // Keep the text selection (and the message box's focus) through the click.
   btn.addEventListener("mousedown", (e) => e.preventDefault());
@@ -133,4 +177,5 @@ export function installQuoteReply($messages, onQuote) {
     const text = selected || current.getAttribute("data-quote");
     if (text) onQuote(text);
   });
+  return { timing };
 }

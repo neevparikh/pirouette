@@ -14,7 +14,9 @@ follow [SemVer](https://semver.org).
   a reply arrow in the margin; clicking either adds that passage to the message box as a `>`
   quote. Quotes accumulate, so one message can answer several passages from
   several of the agent's messages. With text selected in the block, the
-  arrow quotes only the selection.
+  arrow quotes only the selection. A click waits out a possible double-click
+  first, for a time learned from your own double-clicks (`/doubleclick`
+  shows it).
 - **`/inputlog` says what reached the message box.** When a dictation
   tool, password manager or extension fails to put its text in the box, the
   dashboard can now tell you whether it was sent a paste at all. It keeps a
