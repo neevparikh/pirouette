@@ -459,16 +459,23 @@ to. Remove an image's pill before sending to leave it out.
 
 ### Replying to part of a message
 
-Hover a paragraph, list item, heading, code block, table or quote in an
-agent's message and it is tinted, with a reply arrow in the left margin.
-Click the passage (or the arrow) and it is added to the end of the message
-box as a Markdown `>` quote, with the cursor below it for your answer. Do it
-again, in the same message or another one, to answer several passages in one
-message. A list item brings its sub-items with it. Selecting text, double-
-clicking a word and following a link work as usual and quote nothing. To
-quote less than a whole block, select the text first and then click the
-arrow. Messages that are still streaming, and the **raw** view, have no
-arrows.
+Hover the text of a paragraph, list item, heading, code block, table or
+quote in an agent's message and it is tinted, with a reply arrow in the left
+margin. Click the passage (or the arrow) and it is added to the end of the
+message box as a Markdown `>` quote, with the cursor below it for your
+answer. Do it again, in the same message or another one, to answer several
+passages in one message. A list item brings its sub-items with it. Empty
+space beside or between passages does nothing. Selecting text and following
+a link work as usual and quote nothing. To quote less than a whole block,
+select the text first and then click the arrow. Messages that are still
+streaming, and the **raw** view, have no arrows.
+
+Double-clicking a word still selects it, so a click waits a moment before it
+quotes, in case a second click follows. The wait is fitted to you: the
+dashboard times your double-clicks anywhere on the page (the last ten, kept
+in the browser) and waits a little longer than the slowest, between 80 and
+400 ms. Until it has seen three it waits 250 ms. `/doubleclick` shows the
+timings and the current wait.
 
 ### Math in chat
 

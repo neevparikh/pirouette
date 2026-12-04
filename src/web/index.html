@@ -414,6 +414,10 @@
       }
       #quote-reply-btn.hidden { display: none; }
       #quote-reply-btn:hover { color: rgb(var(--color-base16-pink)); }
+      /* A line's inline box is shorter than the line. Padding (which
+         doesn't move anything) closes the gaps, so the pointer stays on
+         the block between its lines and the tint has no stripes. */
+      .pi-quotable { padding-block: 0.2em; }
       /* The hovered block: what a click on it, or on the button, quotes. */
       .quote-target { background: rgb(var(--color-base16-pink) / 0.1); cursor: pointer; }
       .quote-target a { cursor: pointer; }

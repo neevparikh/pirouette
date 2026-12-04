@@ -1249,14 +1249,14 @@ function insertInputLog() {
 
 // Each quote lands after whatever is already typed, so one message can
 // answer several passages, from any of the agent's messages.
-installQuoteReply($messages, (text) => {
+const quoteReply = installQuoteReply($messages, (text) => {
   $input.value = appendQuote($input.value, text);
   autoResize();
   $input.focus();
   vim.enterInsertMode();
   $input.setSelectionRange($input.value.length, $input.value.length);
   $input.scrollTop = $input.scrollHeight;
-});
+}, { storage: localStorage });
 
 window.addEventListener("resize", () => {
   updateInputPlaceholder();
@@ -3733,6 +3733,7 @@ const SLASH_COMMANDS = [
   { name: "resume", description: "Resume a stopped agent", kind: "client", takesArgs: false },
   { name: "copy", description: "Copy last assistant message to clipboard", kind: "client", takesArgs: false },
   { name: "raw", description: "Toggle raw markdown view", kind: "client", takesArgs: false },
+  { name: "doubleclick", description: "Show how fast you double-click, and how long a click waits before quoting", kind: "client", takesArgs: false },
   { name: "inputlog", description: "Put a log of recent pastes and edits in the message box (no text content)", kind: "client", takesArgs: false },
   { name: "outputs", description: "Show only each turn's final message (toggle)", kind: "client", takesArgs: false },
   { name: "model", description: "Open model picker", kind: "client", takesArgs: false },
@@ -4058,6 +4059,9 @@ async function executeSlashCommand(name, args) {
         break;
       case "inputlog":
         insertInputLog();
+        break;
+      case "doubleclick":
+        alert(quoteReply.timing.describe());
         break;
       case "outputs":
         toggleOutputsOnly();
