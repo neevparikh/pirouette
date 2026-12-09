@@ -9,6 +9,9 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Queued messages can be cancelled.** Each chip in the queue above the
+  message box has a × that takes that message out of the queue before the
+  agent reads it. If the agent has already taken it, nothing changes.
 - **Prose is set in a serif, at a readable width.** Messages, thinking,
   labels, buttons and the message box use Source Serif 4, and the browser
   lays messages out instead of wrapping them to terminal columns. Running
@@ -116,6 +119,9 @@ follow [SemVer](https://semver.org).
 
 ### Changed
 
+- **Queued messages reach the agent together.** Several steering (or
+  follow-up) messages sent during one turn are all delivered at the
+  agent's next chance, instead of one per step.
 - **Pinned widgets start collapsed.** A widget an extension pins above the
   message box, such as the todo list, used to take one row of the screen
   per line for as long as the chat lived. A widget of more than one line
