@@ -20,14 +20,14 @@
          markdown renderer setup (auto-detect off; explicit-language only). -->
     <script defer src="vendor/highlight.umd.js"></script>
 
-    <!-- Font stack matches neevparikh.github.io:
-           body   — Roboto Slab (variable serif)
-           display— Zilla Slab (headings, logos)
-           mono   — Fira Code (with programming ligatures) -->
+    <!-- Webfonts:
+           prose  — Source Serif 4 (variable, with italics)
+           display— Zilla Slab
+           mono   — Fira Code (fallback; JetBrains Mono is imported below) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@300..700&family=Zilla+Slab:wght@400;500;700&family=Fira+Code:wght@300..700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&family=Zilla+Slab:wght@400;500;700&family=Fira+Code:wght@300..700&display=swap"
       rel="stylesheet"
     />
 
@@ -132,13 +132,30 @@
           Monaco,
           Consolas,
           monospace;
+        /* Prose and interface text. Code, tool output, and identifiers
+           (agent, project, model and branch names, paths) stay in the
+           mono stack. `html.ui-mono` (the font toggle) puts everything
+           back in mono. */
+        --serif-stack:
+          "Source Serif 4",
+          "Source Serif Pro",
+          Charter,
+          "Iowan Old Style",
+          Georgia,
+          ui-serif,
+          serif;
+        --ui-font: var(--serif-stack);
       }
+      html.ui-mono { --ui-font: var(--mono-stack); }
+      /* Tool calls and their output are code. */
+      .pi-row-tool { font-family: var(--mono-stack); }
 
       /* Enable JetBrains Mono ligatures + slashed zero wherever mono is
          used. `calt` is the contextual-alternates feature (-> != >= |>
          etc.); `zero` swaps the round zero for a slashed one so 0/O are
          distinguishable in dense output. */
-      pre, code, kbd, samp, .md, .md p, .md li, .md blockquote {
+      pre, code, kbd, samp,
+      .ui-mono .md, .ui-mono .md p, .ui-mono .md li, .ui-mono .md blockquote {
         font-variant-ligatures: contextual;
         font-feature-settings: "calt" 1, "zero" 1;
       }
@@ -151,6 +168,9 @@
          was affected. Plain glyphs are also easier to put a caret in. */
       textarea, input, [contenteditable] {
         font-variant-ligatures: none;
+        font-feature-settings: "calt" 0, "liga" 0;
+      }
+      .ui-mono :is(textarea, input, [contenteditable]) {
         font-feature-settings: "calt" 0, "liga" 0, "zero" 1;
       }
 
@@ -159,6 +179,9 @@
        * Goal: match pi-coding-agent's TUI markdown look as closely as
        * the browser allows, since pirouette is meant to feel like the
        * pi CLI you're already using.
+       *
+       * These describe the monospace look (`html.ui-mono`). By default
+       * prose is set in the serif --ui-font and only code is monospace.
        *
        *   - Whole transcript is monospace (JetBrains Mono Nerd Font
        *     Mono if installed; webfont JetBrains Mono otherwise).
@@ -177,7 +200,7 @@
        *   - hljs classes still map to the base16 palette below.
        */
       .md {
-        font-family: var(--mono-stack);
+        font-family: var(--ui-font);
         /* Match the user-row <pre> + .pi-md typographic rhythm so
            the legacy flow-layout fallback (used when widthCols is
            absent -- tests / preview) doesn't render at a different
@@ -228,6 +251,17 @@
       .md h5::before { content: "##### "; opacity: 0.6; }
       .md h6::before { content: "###### "; opacity: 0.6; }
       .md > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+      /* In the serif, size carries the hierarchy and the `#` goes, and
+         prose is a pixel larger than the 14px that suits the mono. */
+      html:not(.ui-mono) .md { font-size: 15px; }
+      html:not(.ui-mono) .md :is(h1, h2, h3, h4, h5, h6)::before { content: none; }
+      html:not(.ui-mono) .md h1 { font-size: 1.3em; }
+      /* Hold prose to a readable measure (about 85 characters a line),
+         left-aligned. Code blocks and tables may run wider: they are
+         scanned, not read, and wrapping or scrolling them costs more. */
+      html:not(.ui-mono) .md > :not(pre, table) { max-width: 40em; }
+      html:not(.ui-mono) .md > pre { width: fit-content; min-width: min(40em, 100%); max-width: 100%; }
+      html:not(.ui-mono) .md h2 { font-size: 1.15em; }
       .md ul, .md ol { margin: 0.5rem 0; padding-left: 1.5rem; }
       .md ul { list-style: disc; }
       .md ol { list-style: decimal; }
@@ -905,28 +939,28 @@
          the "show archived" toggle is on. -->
     <aside id="chat-sidebar" class="flex-none w-64 flex flex-col min-h-0 bg-base16-200/40 border-r border-base16-300/60">
       <div class="flex-none flex items-center justify-between px-3 py-2.5 border-b border-base16-300/40">
-        <h1 class="text-base font-bold text-base16-600 font-mono">pirouette</h1>
+        <h1 class="text-base font-bold text-base16-600">pirouette</h1>
         <div class="flex-none flex items-center gap-1.5">
           <!-- Host commands (`[[defaults.host_commands]]`): run a configured
                shell command on the host without going through an agent.
                Hidden unless the host has some. See host-commands.js. -->
           <button
             id="host-commands-btn"
-            class="hidden flex-none px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer text-xs whitespace-nowrap font-mono"
+            class="hidden flex-none px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer text-xs whitespace-nowrap"
             title="Run a configured command on the host (e.g. renew a login) without going through an agent"
           >host</button>
           <button
             id="new-project-btn"
-            class="flex-none px-2 py-1 rounded bg-base16-300 text-base16-600 hover:bg-base16-400/30 cursor-pointer text-xs whitespace-nowrap font-mono"
+            class="flex-none px-2 py-1 rounded bg-base16-300 text-base16-600 hover:bg-base16-400/30 cursor-pointer text-xs whitespace-nowrap"
             title="Create a new project (group of agents sharing a repo)"
           >+ project</button>
         </div>
       </div>
       <div class="flex-none flex items-center justify-between px-3 py-1.5 border-b border-base16-300/40">
-        <span class="text-[10px] uppercase tracking-wide text-base16-500 font-mono">chats</span>
+        <span class="text-[10px] uppercase tracking-wide text-base16-500">chats</span>
         <button
           id="show-archived-btn"
-          class="text-[10px] px-1.5 py-0.5 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono"
+          class="text-[10px] px-1.5 py-0.5 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer"
           title="Show or hide archived chats"
         >show archived</button>
       </div>
@@ -998,13 +1032,13 @@
                On = every assistant message shows its plain markdown source.
                Preference is persisted in localStorage and applies to every
                agent. Active state uses the base16-blue accent. -->
-          <button id="agent-raw-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono" title="Toggle raw markdown view (applies to all assistant messages)">raw</button>
+          <button id="agent-raw-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer" title="Toggle raw markdown view (applies to all assistant messages)">raw</button>
 
           <!-- Transcript view picker: hide thinking, tool calls or interim
                messages. Hidden rows fold into one line per run. Applies to
                every chat. -->
           <div class="relative">
-            <button id="agent-view-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono whitespace-nowrap" aria-haspopup="menu" title="Choose what the transcript shows">view ▾</button>
+            <button id="agent-view-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer whitespace-nowrap" aria-haspopup="menu" title="Choose what the transcript shows">view ▾</button>
             <div
               id="view-picker"
               role="menu"
@@ -1017,7 +1051,7 @@
                persists on the agent config + reconfigures the live session
                via pi's `setModel()`. -->
           <div class="relative">
-            <button id="agent-model-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono whitespace-nowrap" title="Switch model for this agent">model ▾</button>
+            <button id="agent-model-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer whitespace-nowrap" title="Switch model for this agent">model ▾</button>
             <div
               id="model-picker"
               class="hidden absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-1.5rem)] bg-base16-100 border border-base16-300 rounded-lg shadow-lg z-50 max-h-96 overflow-hidden flex flex-col"
@@ -1043,7 +1077,7 @@
                agent config and reconfigures the live session via pi's
                `setThinkingLevel()`. -->
           <div class="relative">
-            <button id="agent-thinking-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono whitespace-nowrap" title="Set reasoning effort for this agent">thinking ▾</button>
+            <button id="agent-thinking-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer whitespace-nowrap" title="Set reasoning effort for this agent">thinking ▾</button>
             <div
               id="thinking-picker"
               class="hidden absolute right-0 top-full mt-2 w-44 bg-base16-100 border border-base16-300 rounded-lg shadow-lg z-50 overflow-hidden flex flex-col"
@@ -1070,19 +1104,22 @@
                other top-bar action buttons (was on the input bar's
                border lines in 0.13.7/0.13.8). Same pill styling as
                raw / notify / theme / etc. -->
-          <button id="vim-toggle-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono" title="Toggle vim modal editing (persists)">vim: off</button>
+          <button id="vim-toggle-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer" title="Toggle vim modal editing (persists)">vim: off</button>
+
+          <!-- Serif prose (default) or the all-monospace terminal look. -->
+          <button id="font-toggle-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer" title="Switch between a serif and a monospace font for messages and the interface (persists)">font: serif</button>
 
           <!-- Browser-notification toggle. Click to request permission +
                toggle. When enabled, an agent finishing its turn (transition
                to `waiting_input`) fires a `Notification` if the dashboard
                tab isn't currently visible-and-focused. -->
-          <button id="notify-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono" title="Desktop notifications: off / agent requests only / requests + turn-end (only fire while this tab is open)">notify</button>
+          <button id="notify-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer" title="Desktop notifications: off / agent requests only / requests + turn-end (only fire while this tab is open)">notify</button>
 
           <!-- Theme picker. Click `theme` to open a search + list panel;
                scheme buttons flip the active light/dark slot and persist
                to localStorage. -->
           <div class="relative">
-            <button id="theme-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer font-mono" title="Change theme">theme</button>
+            <button id="theme-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer" title="Change theme">theme</button>
             <div id="theme-picker" class="hidden absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-base16-100 border border-base16-300 rounded-lg shadow-lg z-50 max-h-80 overflow-hidden flex flex-col">
               <input id="theme-search" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="search themes…" class="w-full px-3 py-2 text-sm bg-base16-200 border-b border-base16-300 text-base16-700 placeholder-base16-500/50 outline-none font-sans" />
               <button id="theme-reset" class="w-full px-3 py-1.5 text-left text-sm hover:bg-base16-200 text-base16-500 border-b border-base16-300 cursor-pointer font-sans">system dark mode</button>
@@ -1212,18 +1249,18 @@
           <input id="attach-input" type="file" multiple class="hidden" />
           <button
             id="attach-btn"
-            class="text-base16-500 hover:text-base16-700 cursor-pointer text-sm font-mono whitespace-nowrap"
+            class="text-base16-500 hover:text-base16-700 cursor-pointer text-sm whitespace-nowrap"
             title="Attach files (or drop / paste them here)"
             aria-label="attach files"
           >attach</button>
           <div class="flex flex-col gap-0.5 items-end">
             <button
               id="send-btn"
-              class="text-base16-blue hover:text-base16-700 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-sm font-mono whitespace-nowrap"
+              class="text-base16-blue hover:text-base16-700 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed text-sm whitespace-nowrap"
             >send</button>
             <button
               id="send-mode-btn"
-              class="hidden text-[10px] rounded text-base16-500 hover:text-base16-600 cursor-pointer font-mono whitespace-nowrap"
+              class="hidden text-[10px] rounded text-base16-500 hover:text-base16-600 cursor-pointer whitespace-nowrap"
               title="Click to switch between steer (interrupt) and follow-up (queue)"
             >mode: steer</button>
           </div>
@@ -1325,7 +1362,7 @@
           These run on the host, outside any agent, so they work when the agents can't. They are listed under <span class="font-mono">[[defaults.host_commands]]</span> in the host's config.
         </p>
         <div id="host-commands-list" class="flex-none flex flex-col gap-2 mb-3 max-h-48 overflow-y-auto"></div>
-        <div id="host-commands-output-label" class="hidden flex-none text-[10px] uppercase tracking-wide text-base16-500 font-mono mb-1"></div>
+        <div id="host-commands-output-label" class="hidden flex-none text-[10px] uppercase tracking-wide text-base16-500 mb-1"></div>
         <pre id="host-commands-output" class="hidden flex-1 min-h-24 overflow-auto bg-base16-100 border border-base16-300 rounded-lg p-3 text-xs text-base16-700 font-mono whitespace-pre-wrap break-all mb-3"></pre>
         <div class="flex-none flex justify-end">
           <button id="host-commands-close" class="px-4 py-2 rounded-lg text-base16-500 hover:text-base16-600 cursor-pointer text-sm">close</button>

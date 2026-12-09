@@ -383,8 +383,8 @@ function applyVimToggleStyle() {
   const on = vim.isEnabled();
   $vimToggle.textContent = `vim: ${on ? "on" : "off"}`;
   $vimToggle.className = on
-    ? "px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer bg-base16-blue/20 text-base16-blue"
-    : "px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer text-base16-500 hover:text-base16-700";
+    ? "px-1.5 py-0.5 rounded text-[10px] cursor-pointer bg-base16-blue/20 text-base16-blue"
+    : "px-1.5 py-0.5 rounded text-[10px] cursor-pointer text-base16-500 hover:text-base16-700";
 }
 
 function setVimEnabled(enabled) {
@@ -395,6 +395,26 @@ function setVimEnabled(enabled) {
 }
 
 $vimToggle.addEventListener("click", () => setVimEnabled(!vim.isEnabled()));
+
+// --- font toggle ---
+//
+// Prose (messages, labels, the input box) is set in a serif by default,
+// laid out by the browser. "mono" puts the whole dashboard back in the
+// monospace font, with messages wrapped to terminal columns by pi-markdown.
+// bootstrap.js applies the saved choice (`ui-mono` on <html>) before paint.
+let monoFont = localStorage.getItem("pirouette-font") === "mono";
+const $fontToggle = document.getElementById("font-toggle-btn");
+function applyFontToggle() {
+  document.documentElement.classList.toggle("ui-mono", monoFont);
+  $fontToggle.textContent = `font: ${monoFont ? "mono" : "serif"}`;
+}
+$fontToggle.addEventListener("click", () => {
+  monoFont = !monoFont;
+  localStorage.setItem("pirouette-font", monoFont ? "mono" : "serif");
+  applyFontToggle();
+  renderMessages();
+});
+applyFontToggle();
 
 // Restore preference on load. Default off so first-time users get a
 // vanilla textarea. On narrow viewports (phones) we ignore a saved-on
@@ -1407,6 +1427,8 @@ const _piMdResizeObserver = new ResizeObserver(() => {
   const cols = measureBubbleWidthCols();
   if (_lastRenderWidthCols !== null && cols === _lastRenderWidthCols) return;
   _lastRenderWidthCols = cols;
+  // Flow layout rewraps itself.
+  if (!monoFont) return;
   // Skip when there's nothing useful to render.
   if (!selectedAgentId) return;
   renderMessages();
@@ -1558,7 +1580,7 @@ function renderThinkingList() {
       : "hover:bg-base16-200 text-base16-600";
     html += `
       <button
-        class="w-full text-left px-3 py-1.5 text-sm font-mono cursor-pointer ${activeClass}"
+        class="w-full text-left px-3 py-1.5 text-sm cursor-pointer ${activeClass}"
         data-thinking-level="${level}"
       >${checkmark}${level}</button>`;
   }
@@ -2148,6 +2170,7 @@ function updateStreamingElement(elementId, text, kind) {
     try {
       rendered = renderMessageMarkdown(text, {
         widthCols: measureBubbleWidthCols(),
+        flow: !monoFont,
         raw: rawView,
         cursor,
       });
@@ -2162,6 +2185,7 @@ function updateStreamingElement(elementId, text, kind) {
     const hadFocus = el.contains(document.activeElement);
     el.innerHTML = renderThinkingBody(text, STREAMING_THINKING_KEY, expandedItemsFor(), {
       widthCols: measureBubbleWidthCols(),
+      flow: !monoFont,
     }, true);
     el.__pirStreamText = text;
     syncMessagePreviews(el);
@@ -2982,6 +3006,7 @@ function renderMessages() {
         view: transcriptView,
         agentId: selectedAgentId,
         widthCols: cols,
+        flow: !monoFont,
         agentRunning: agents.find((a) => a.id === selectedAgentId)?.state === "running",
       });
     }
@@ -3049,7 +3074,7 @@ function renderQueueStrip() {
     const label = kind === "steering" ? "steer" : "follow-up";
     const head = text.length > 80 ? text.slice(0, 78) + "…" : text;
     return `
-      <div class="text-[10px] font-mono px-2 py-0.5 rounded border ${color} flex items-baseline gap-1.5 max-w-md" title="${escHtml(text)}">
+      <div class="text-[10px] px-2 py-0.5 rounded border ${color} flex items-baseline gap-1.5 max-w-md" title="${escHtml(text)}">
         <span class="opacity-60">${label}</span>
         <span class="truncate">${escHtml(head)}</span>
       </div>`;
@@ -3076,8 +3101,8 @@ function renderSendModeButton() {
   // Steer is the "active" path (interrupt). Follow-up is the deferred path.
   $sendModeBtn.className =
     sendMode === "steer"
-      ? "text-[10px] px-1 py-0.5 rounded text-base16-blue hover:bg-base16-blue/10 cursor-pointer font-mono whitespace-nowrap"
-      : "text-[10px] px-1 py-0.5 rounded text-base16-500 hover:bg-base16-300/30 cursor-pointer font-mono whitespace-nowrap";
+      ? "text-[10px] px-1 py-0.5 rounded text-base16-blue hover:bg-base16-blue/10 cursor-pointer whitespace-nowrap"
+      : "text-[10px] px-1 py-0.5 rounded text-base16-500 hover:bg-base16-300/30 cursor-pointer whitespace-nowrap";
 }
 
 function toggleSendMode() {
@@ -4545,7 +4570,7 @@ function renderAttachmentStrip() {
     html += `
       <div class="${ATTACHMENT_PILL} h-14 pl-2" title="${escHtml(f.result?.path ?? f.name)}">
         <span class="text-xs text-base16-600 font-mono max-w-[16rem] truncate">${escHtml(f.name)}</span>
-        <span class="text-[10px] font-mono">${status}</span>
+        <span class="text-[10px]">${status}</span>
         <button class="text-base16-500 hover:text-base16-red text-xs cursor-pointer px-1" data-remove-file="${i}" aria-label="remove attachment">×</button>
       </div>`;
   }
@@ -4785,7 +4810,7 @@ if ($agentTitle) {
 function applyRawBtnStyle() {
   const active = "bg-base16-blue/25 text-base16-blue";
   const inactive = "bg-base16-300/40 text-base16-500 hover:bg-base16-300/70";
-  $rawBtn.className = `text-xs px-2 py-1 rounded cursor-pointer font-mono ${rawView ? active : inactive}`;
+  $rawBtn.className = `text-xs px-2 py-1 rounded cursor-pointer ${rawView ? active : inactive}`;
   $rawBtn.title = rawView
     ? "Showing raw markdown source — click to render"
     : "Toggle raw markdown view (applies to all assistant messages)";
@@ -4813,7 +4838,7 @@ function outputsOnly() {
 function renderViewPicker() {
   const row = (attr, checked, label) => `
       <button type="button" role="menuitemcheckbox" aria-checked="${checked}"
-        class="w-full text-left px-3 py-1.5 text-sm font-mono cursor-pointer hover:bg-base16-200 ${checked ? "text-base16-700" : "text-base16-500"}"
+        class="w-full text-left px-3 py-1.5 text-sm cursor-pointer hover:bg-base16-200 ${checked ? "text-base16-700" : "text-base16-500"}"
         ${attr}><span class="text-base16-green mr-1">${checked ? "✓" : " "}</span>${label}</button>`;
   $viewPicker.innerHTML =
     row("data-view-outputs", outputsOnly(), "final outputs only") +
@@ -4825,7 +4850,7 @@ function applyViewBtnStyle() {
   const hiding = hidesAnything(transcriptView);
   const active = "bg-base16-blue/25 text-base16-blue";
   const inactive = "bg-base16-300/40 text-base16-500 hover:bg-base16-300/70";
-  $viewBtn.className = `text-xs px-2 py-1 rounded cursor-pointer font-mono whitespace-nowrap ${hiding ? active : inactive}`;
+  $viewBtn.className = `text-xs px-2 py-1 rounded cursor-pointer whitespace-nowrap ${hiding ? active : inactive}`;
   $viewBtn.title = hiding
     ? `Hiding ${VIEW_KINDS.filter((k) => !transcriptView[k]).map((k) => VIEW_LABELS[k]).join(", ")} — click to change`
     : "Choose what the transcript shows";

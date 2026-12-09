@@ -180,3 +180,33 @@ describe("message math integration", () => {
     expect(root.querySelector('img[src*="/api/agents/demo/file"]')).not.toBeNull();
   });
 });
+
+describe("flow layout for a proportional font", () => {
+  const render = (md, opts) => dom(renderMessageMarkdown(md, { widthCols: 80, flow: true, ...opts }));
+
+  it("lays out a message without math as wrapped HTML, not terminal columns", () => {
+    const root = render("# Title\n\nSome **bold** prose and `code`.\n\n| a | b |\n|---|---|\n| 1 | 2 |");
+    expect(root.querySelector("pre.pi-md")).toBeNull();
+    expect(root.querySelector(".md h1").textContent).toBe("Title");
+    expect(root.querySelector(".md strong").textContent).toBe("bold");
+    expect(root.querySelectorAll(".md td")).toHaveLength(2);
+  });
+
+  it("keeps a single newline as a line break", () => {
+    expect(render("first line\nsecond line").querySelectorAll("p br")).toHaveLength(1);
+  });
+
+  it("still renders math, and marks passages for quote-reply", () => {
+    const root = render(String.raw`One \(x^2\).` + "\n\nTwo.", { quotable: true });
+    expect(root.querySelectorAll(".katex")).toHaveLength(1);
+    expect([...root.querySelectorAll("[data-quote]")].map((el) => el.getAttribute("data-quote"))).toEqual([
+      String.raw`One \(x^2\).`,
+      "Two.",
+    ]);
+  });
+
+  it("puts the streaming cursor on the last line of text", () => {
+    const root = render("streaming text", { cursor: '<span class="streaming-cursor">|</span>' });
+    expect(root.querySelector("p > .streaming-cursor")).not.toBeNull();
+  });
+});

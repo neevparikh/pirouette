@@ -71,13 +71,17 @@ function renderFormula(token) {
 }
 
 let markedGlobal;
-let mathMarked;
-function getMathMarked() {
+let instances = {};
+/** `breaks` keeps a single newline as a line break, as the terminal
+ *  renderer does. Prose-font messages want that; math messages in the
+ *  terminal layout keep Markdown's default. */
+function getMathMarked(breaks = false) {
   const marked = globalThis.marked;
   if (!marked?.Marked) return null;
-  if (markedGlobal === marked) return mathMarked;
+  if (markedGlobal !== marked) instances = {};
   markedGlobal = marked;
-  mathMarked = new marked.Marked();
+  if (instances[breaks]) return instances[breaks];
+  const mathMarked = (instances[breaks] = new marked.Marked({ breaks }));
   configureMarked(mathMarked);
   mathMarked.use({
     extensions: [false, true].map((block) => ({
@@ -132,16 +136,30 @@ function parseQuotable(marked, token) {
 /** Return sanitized flow-layout HTML, or null when there is no math.
  *  A tokenizer (not a regexp substitution) keeps code and URLs literal. */
 export function renderMathMarkdown(text, { quotable = false } = {}) {
-  if (!text || !/\\[([]|\$/.test(text) || !globalThis.DOMPurify) return null;
-  const marked = getMathMarked();
+  if (!text || !/\\[([]|\$/.test(text)) return null;
+  return renderFlow(text, { quotable, onlyMath: true });
+}
+
+/** Flow-layout HTML for any message, math or not, with single newlines
+ *  kept as line breaks. Null when the Markdown libraries are missing. */
+export function renderFlowMarkdown(text, { quotable = false } = {}) {
+  if (!text) return "";
+  return renderFlow(text, { quotable, onlyMath: false });
+}
+
+function renderFlow(text, { quotable, onlyMath }) {
+  if (!globalThis.DOMPurify) return null;
+  const marked = getMathMarked(!onlyMath);
   if (!marked) return null;
   try {
     const tokens = marked.lexer(text);
-    let hasMath = false;
-    marked.walkTokens(tokens, (token) => {
-      if (token.type === "mathInline" || token.type === "mathBlock") hasMath = true;
-    });
-    if (!hasMath) return null;
+    if (onlyMath) {
+      let hasMath = false;
+      marked.walkTokens(tokens, (token) => {
+        if (token.type === "mathInline" || token.type === "mathBlock") hasMath = true;
+      });
+      if (!hasMath) return null;
+    }
     // Parsed a block at a time, a run of top-level text tokens would no
     // longer merge into one paragraph.
     const html = quotable && !tokens.some((t) => t.type === "text")

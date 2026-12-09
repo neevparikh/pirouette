@@ -9,6 +9,14 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Prose is set in a serif, at a readable width.** Messages, thinking,
+  labels, buttons and the message box use Source Serif 4, and the browser
+  lays messages out instead of wrapping them to terminal columns. Running
+  text is held to about 85 characters a line; code blocks and tables may
+  run wider. Code, tool calls and their output, and identifiers (agent,
+  project, model and branch names, paths, the footer) stay monospace.
+  `font: serif` / `font: mono` in the header switches back to the
+  all-monospace terminal look and is remembered per browser.
 - **The chat list nests agents under the agent that launched them.** An
   agent started with `pru launch` from inside another agent is listed under
   it, to any depth, so a captain and its crew read as one tree instead of a
