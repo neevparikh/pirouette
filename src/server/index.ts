@@ -469,12 +469,19 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
         const name = autoNameFrom ? undefined : validateName(body.name);
         const projectName =
           body.projectName != null ? validateName(body.projectName) : undefined;
+        // Cosmetic (it nests the chat in the sidebar), so a ref this server
+        // doesn't know is dropped instead of failing the launch.
+        const launcher =
+          typeof body.launchedBy === "string" && body.launchedBy
+            ? agentManager.resolveAgentRef(body.launchedBy)
+            : null;
         const config = await agentManager.createAgent({
           name,
           nameFromMessage: autoNameFrom,
           projectName,
           model: body.model,
           thinkingLevel: body.thinkingLevel,
+          launchedBy: launcher && !("ambiguous" in launcher) ? launcher.id : null,
         });
         broadcast({ kind: "agent_created", agent: config });
         json(res, 201, config);

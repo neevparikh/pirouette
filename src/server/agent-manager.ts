@@ -1374,6 +1374,8 @@ export class AgentManager {
     projectName?: string;
     model?: string;
     thinkingLevel?: string;
+    /** Id of the agent launching this one, if an agent is. */
+    launchedBy?: string | null;
   }): Promise<AgentConfig> {
     let trimmedName = opts.name?.trim() ?? "";
     if (!trimmedName && opts.nameFromMessage?.trim()) {
@@ -1426,6 +1428,7 @@ export class AgentManager {
         thinkingLevel: opts.thinkingLevel || process.env.PIROUETTE_DEFAULT_THINKING_LEVEL || "off",
         usage: emptyUsage(),
         errorMessage: null,
+        launchedBy: opts.launchedBy ?? null,
       };
       this.stateManager.putAgent(config);
 
@@ -1668,6 +1671,8 @@ export class AgentManager {
         usage: emptyUsage(),
         errorMessage: null,
         parentAgentId: parent.id,
+        // The successor takes the parent's place under whoever launched it.
+        launchedBy: parent.launchedBy ?? null,
       };
       this.stateManager.putAgent(config);
 
@@ -1696,6 +1701,20 @@ export class AgentManager {
           kind: "agent_updated",
           agentId: parentId,
           agent: { ...updated, running: this.handles.has(parentId) },
+        });
+      }
+    }
+
+    // The agents the parent launched now answer to the successor.
+    for (const child of this.stateManager.getAgents()) {
+      if (child.launchedBy !== parentId || child.id === id) continue;
+      this.stateManager.updateAgentState(child.id, { launchedBy: id });
+      const updated = this.stateManager.getAgent(child.id);
+      if (updated) {
+        this.broadcastWs({
+          kind: "agent_updated",
+          agentId: child.id,
+          agent: { ...updated, running: this.handles.has(child.id) },
         });
       }
     }

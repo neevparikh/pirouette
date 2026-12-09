@@ -116,6 +116,26 @@ describe("nextHandoffName", () => {
 });
 
 describe("AgentManager.handoffAgent", () => {
+  it("takes over the parent's launcher and the agents the parent launched", async () => {
+    const { manager, stateManager, parent, broadcasts } = await makeManager();
+    stateManager.updateAgentState(parent.id, { launchedBy: "captain1" });
+    stateManager.putAgent({ ...parent, id: "child001", name: "helper", launchedBy: parent.id });
+    stateManager.putAgent({ ...parent, id: "other001", name: "bystander", launchedBy: "captain1" });
+
+    const successor = await manager.handoffAgent(parent.id, { stopParentDelayMs: 0 });
+
+    expect(successor.launchedBy).toBe("captain1");
+    expect(stateManager.getAgent("child001")?.launchedBy).toBe(successor.id);
+    expect(stateManager.getAgent("other001")?.launchedBy).toBe("captain1");
+    expect(broadcasts).toContainEqual(
+      expect.objectContaining({
+        kind: "agent_updated",
+        agentId: "child001",
+        agent: expect.objectContaining({ launchedBy: successor.id }),
+      }),
+    );
+  });
+
   it("puts the successor in the parent's worktree, branch and project", async () => {
     const { manager, parent } = await makeManager();
 

@@ -33,6 +33,7 @@ import {
 import { renderMessageMarkdown } from "./message-markdown.js";
 import { appendQuote, installQuoteReply } from "./quote-reply.js";
 import { syncMessagePreviews } from "./message-preview.js";
+import { ancestorIds, buildAgentForest, descendants, flattenTree } from "./agent-tree.js";
 import { ExtensionUISurface } from "./extension-ui.js";
 import { VimMode } from "./vim.js";
 import { escapeAction } from "./keys.js";
@@ -92,6 +93,12 @@ let pendingHashAgentId = agentIdFromHash();
 /** Collapsed project sections in the sidebar, persisted via localStorage. */
 const collapsedProjects = new Set(
   JSON.parse(localStorage.getItem("pirouette-collapsed-projects") || "[]"),
+);
+
+/** Chats in the sidebar whose launched (or forked) chats are showing. A chat
+ *  with chats under it starts collapsed; opening it is remembered here. */
+const expandedAgents = new Set(
+  JSON.parse(localStorage.getItem("pirouette-expanded-agents") || "[]"),
 );
 
 /** Whether archived chats are shown in the sidebar. Archived chats are
@@ -1682,6 +1689,30 @@ async function fetchStats(agentId) {
   }
 }
 
+function persistExpandedAgents() {
+  // Forget chats that no longer exist, once we know which ones do.
+  if (agents.length > 0) {
+    const known = new Set(agents.map((a) => a.id));
+    for (const id of expandedAgents) if (!known.has(id)) expandedAgents.delete(id);
+  }
+  localStorage.setItem("pirouette-expanded-agents", JSON.stringify([...expandedAgents]));
+}
+
+function toggleAgentExpanded(id) {
+  if (expandedAgents.has(id)) expandedAgents.delete(id);
+  else expandedAgents.add(id);
+  persistExpandedAgents();
+  renderAgentList();
+}
+
+/** Open the chats above `id` in its tree, so its row is showing. */
+function revealAgent(id) {
+  const closed = ancestorIds(agents, id).filter((a) => !expandedAgents.has(a));
+  if (closed.length === 0) return;
+  for (const a of closed) expandedAgents.add(a);
+  persistExpandedAgents();
+}
+
 function persistCollapsed() {
   localStorage.setItem(
     "pirouette-collapsed-projects",
@@ -2179,7 +2210,10 @@ function isActiveState(state) {
  *  state info still surfaces via the button's `title` (hover) so we
  *  don't lose discoverability. Forks just stack inline like any other
  *  agent -- the visual indent tree only made sense in a vertical list. */
-function renderAgentRow(a, _depth = 0) {
+function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
+  const { depth = 0, parent = null, hasChildren = false, open = false, hidden = [] } = row;
+  // Name the chat's project only where it changes going down the tree.
+  const projectAbove = parent ? parent.projectName : sectionProject;
   // Waiting on a watch: a hollow blue ring instead of the filled "your
   // turn" / idle dot, so chats that will wake themselves up read
   // differently from ones that won't move until you say something.
@@ -2204,6 +2238,7 @@ function renderAgentRow(a, _depth = 0) {
     a.name,
     a.model || "default",
     `state: ${stateLabel}`,
+    a.launchedBy ? `launched by ${agents.find((x) => x.id === a.launchedBy)?.name ?? a.launchedBy}` : null,
     a.parentAgentId ? `forked from ${a.parentAgentId}` : null,
   ].filter(Boolean);
   const isActive = a.id === selectedAgentId;
@@ -2220,6 +2255,34 @@ function renderAgentRow(a, _depth = 0) {
   // "?" glyph: an extension fired AskUserQuestion (or similar) for this
   // agent and is waiting for the user to answer. Pulses to draw the eye.
   const needsAnswer = agentHasPendingExtensionUI(a.id);
+  // A closed tree still has to say what is going on inside it: how many
+  // chats it hides, whether the open chat is one of them, and whether any
+  // of them is working, has failed or is waiting on an answer.
+  const hiddenNeedsAnswer = hidden.some((h) => agentHasPendingExtensionUI(h.id));
+  const hiddenHasSelected = hidden.some((h) => h.id === selectedAgentId);
+  const hiddenWorking = hidden.filter((h) => isActiveState(h.state)).length;
+  const hiddenFailed = hidden.filter((h) => h.state === "error").length;
+  const hiddenColor =
+    hiddenHasSelected ? "text-base16-cyan font-semibold"
+    : hiddenFailed > 0 ? "text-base16-red"
+    : hiddenWorking > 0 ? "text-base16-green"
+    : "text-base16-500";
+  const hiddenTitle = hidden.length === 0 ? "" : [
+    `${hidden.length} chat${hidden.length === 1 ? "" : "s"} under it`,
+    hiddenWorking > 0 ? `${hiddenWorking} working` : null,
+    hiddenFailed > 0 ? `${hiddenFailed} failed` : null,
+    hiddenNeedsAnswer ? "one is waiting on you" : null,
+    hiddenHasSelected ? "including the open chat" : null,
+  ].filter(Boolean).join(", ");
+  const toggle = hasChildren
+    ? `<button
+        class="flex-none w-4 py-1 text-xs text-base16-500 hover:text-base16-700 cursor-pointer"
+        data-agent-toggle="${a.id}"
+        aria-expanded="${open}"
+        title="${open ? "hide" : "show"} the chats under ${escHtml(a.name)}"
+        aria-label="${open ? "hide" : "show"} the chats under ${escHtml(a.name)}"
+      >${open ? "▾" : "▸"}</button>`
+    : '<span class="flex-none w-4"></span>';
   // "•" glyph: an extension sent this agent a notification while you were
   // looking at another chat. Not blocking (unlike "?"), so it doesn't
   // pulse — it just says "there's a toast waiting when you switch".
@@ -2246,12 +2309,14 @@ function renderAgentRow(a, _depth = 0) {
   const archiveGlyph = a.archived ? "↩" : "✕";
   const dimClass = a.archived ? "opacity-50" : "";
   return `
-    <div class="group flex items-center gap-1 rounded ${activeClass} ${dimClass}" data-agent-row="${a.id}">
+    <div class="group flex items-center rounded ${activeClass} ${dimClass}" data-agent-row="${a.id}" data-agent-depth="${depth}"${depth > 0 ? ` style="margin-left:${depth * 0.75}rem"` : ""}>
+      ${toggle}
       <button
-        class="flex items-center gap-1.5 px-2 py-1 flex-1 min-w-0 cursor-pointer text-sm font-mono text-left"
+        class="flex items-center gap-1.5 pl-0.5 pr-2 py-1 flex-1 min-w-0 cursor-pointer text-sm font-mono text-left"
         data-agent-id="${a.id}"
         title="${escHtml(
           titleParts.join(" — ") +
+            (hiddenTitle ? ` — ${hiddenTitle}` : "") +
             (needsAnswer ? " — waiting on you" : "") +
             (pendingNotify ? ` — ${pendingNotify.count} notification(s) waiting` : "") +
             (todos
@@ -2263,6 +2328,9 @@ function renderAgentRow(a, _depth = 0) {
         <span class="w-2 h-2 rounded-full flex-none ${dot}"${watching ? ' data-watching="1"' : ""}></span>
         ${a.parentAgentId ? '<span class="text-base16-500 text-xs flex-none">↳</span>' : ""}
         <span class="truncate">${escHtml(a.name)}</span>
+        ${a.projectName !== projectAbove ? `<span class="text-base16-500 text-[10px] flex-none" title="in project ${escHtml(a.projectName)}">${escHtml(a.projectName)}</span>` : ""}
+        ${hidden.length > 0 ? `<span class="${hiddenColor}${hiddenWorking > 0 ? " pulse-dot" : ""} text-[10px] flex-none tabular-nums" data-agent-hidden="${a.id}">+${hidden.length}</span>` : ""}
+        ${!needsAnswer && hiddenNeedsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
         ${needsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
         ${pendingNotify ? `<span class="${notifyColor} text-xs flex-none" aria-hidden="true">•</span>` : ""}
         ${todos ? `<span class="${todoColor} text-[10px] flex-none ml-auto tabular-nums" data-todo-progress="${a.id}">${todos.done}/${todos.total}</span>` : ""}
@@ -2284,39 +2352,6 @@ function renderAgentRow(a, _depth = 0) {
   `;
 }
 
-/** Build a depth-first ordering of agents grouped as parent → forked
- *  children, with depth annotations. Top-level (no parent) agents come
- *  first, sorted by name; each one is followed immediately by its
- *  children (also sorted by name), recursively. Cycles can't happen
- *  because pirouette never re-parents agents — `parentAgentId` is set
- *  once at fork time and never mutated. */
-function orderAgentsAsTree(projectAgents) {
-  const childrenOf = new Map();
-  for (const a of projectAgents) {
-    const key = a.parentAgentId ?? null;
-    if (!childrenOf.has(key)) childrenOf.set(key, []);
-    childrenOf.get(key).push(a);
-  }
-  for (const arr of childrenOf.values()) arr.sort((x, y) => x.name.localeCompare(y.name));
-  const out = [];
-  function walk(parentId, depth) {
-    const kids = childrenOf.get(parentId) ?? [];
-    for (const a of kids) {
-      out.push({ agent: a, depth });
-      walk(a.id, depth + 1);
-    }
-  }
-  walk(null, 0);
-  // Orphans (parent agent was deleted) — still render at root.
-  const knownIds = new Set(projectAgents.map((a) => a.id));
-  for (const a of projectAgents) {
-    if (a.parentAgentId && !knownIds.has(a.parentAgentId) && !out.some((e) => e.agent === a)) {
-      out.push({ agent: a, depth: 0 });
-    }
-  }
-  return out;
-}
-
 function renderAgentList() {
   // Cheap enough to redo here: keeps the tab title fresh when a rename or
   // project switch arrives over the WS without touching the header.
@@ -2336,6 +2371,17 @@ function renderAgentList() {
     if (!agentsByProject.has(a.projectName)) agentsByProject.set(a.projectName, []);
     agentsByProject.get(a.projectName).push(a);
   }
+  // A chat is drawn under the chat that launched it, in that chat's
+  // project section even when its own project is a different one: the tree
+  // is what says whose helper it is. Archived chats are left out of the
+  // trees unless the toggle is on, and what they launched moves up to the
+  // top level.
+  const treesByProject = new Map();
+  for (const tree of buildAgentForest(agents.filter((a) => showArchived || !a.archived))) {
+    const name = tree.agent.projectName;
+    if (!treesByProject.has(name)) treesByProject.set(name, []);
+    treesByProject.get(name).push(tree);
+  }
 
   // Vertical layout: each project is a section stacked top-to-bottom.
   // The project name header is a clickable "select project" affordance
@@ -2353,8 +2399,11 @@ function renderAgentList() {
     .map((p) => {
       const allAgents = (agentsByProject.get(p.name) ?? []);
       const archivedCount = allAgents.filter((a) => a.archived).length;
-      // Filter archived chats out unless the toggle is on.
-      const visible = allAgents.filter((a) => showArchived || !a.archived);
+      const trees = treesByProject.get(p.name) ?? [];
+      const chatCount = trees.reduce((n, tree) => n + 1 + descendants(tree).length, 0);
+      // This project's chats that are drawn in another project's section.
+      const here = new Set(trees.flatMap((tree) => [tree.agent, ...descendants(tree)]));
+      const elsewhere = allAgents.filter((a) => (showArchived || !a.archived) && !here.has(a)).length;
       const isSelected = selectedProjectName === p.name;
       const isCollapsed = collapsedProjects.has(p.name);
       const subtitle = p.repoUrl
@@ -2362,11 +2411,14 @@ function renderAgentList() {
         : p.name === "scratchpad"
           ? "default (bare)"
           : "bare";
-      const rowsHtml = visible.length > 0
-        ? orderAgentsAsTree(visible)
-            .map(({ agent }) => renderAgentRow(agent))
+      const rowsHtml = trees.length > 0
+        ? trees
+            .flatMap((tree) => flattenTree(tree, expandedAgents))
+            .map((row) => renderAgentRow(row.agent, row, p.name))
             .join("")
-        : `<div class="text-xs text-base16-500 italic px-2 py-1">no chats — type <code class="text-base16-orange">@name</code></div>`;
+        : elsewhere > 0
+          ? `<div class="text-xs text-base16-500 italic px-2 py-1">${elsewhere} chat${elsewhere === 1 ? "" : "s"} under ${elsewhere === 1 ? "its" : "their"} launcher in another project</div>`
+          : `<div class="text-xs text-base16-500 italic px-2 py-1">no chats — type <code class="text-base16-orange">@name</code></div>`;
       const delBtn =
         p.name === "scratchpad"
           ? ""
@@ -2394,7 +2446,7 @@ function renderAgentList() {
             <button
               class="flex items-baseline gap-1.5 cursor-pointer flex-1 min-w-0 text-left"
               data-project-select="${escHtml(p.name)}"
-              title="${escHtml(subtitle + " · " + visible.length + " chat" + (visible.length === 1 ? "" : "s"))}"
+              title="${escHtml(subtitle + " · " + chatCount + " chat" + (chatCount === 1 ? "" : "s"))}"
             >
               <span class="${isSelected ? "text-base16-cyan" : "text-base16-700"} font-bold font-mono text-sm truncate">${escHtml(p.name)}</span>
               ${archivedNote}
@@ -2417,6 +2469,12 @@ function renderAgentList() {
 
   $agentList.querySelectorAll("[data-agent-id]").forEach((btn) => {
     btn.addEventListener("click", () => selectAgent(btn.dataset.agentId));
+  });
+  $agentList.querySelectorAll("[data-agent-toggle]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleAgentExpanded(btn.dataset.agentToggle);
+    });
   });
   $agentList.querySelectorAll("[data-agent-rename]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
@@ -3143,6 +3201,7 @@ async function selectAgent(id) {
   const agent = agents.find((a) => a.id === id);
   if (agent) selectedProjectName = agent.projectName;
   if (agent?.state === "running") void refreshRunningBash(id);
+  revealAgent(id);
   renderAgentList();
   renderAgentHeader();
   updateInputPlaceholder();
