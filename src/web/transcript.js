@@ -40,6 +40,12 @@ import { renderToolBody, toolLanguageFromPath, toolResultLanguage } from "./tool
  * @property {{ steering: string[], followUp: string[] }} queue
  *           Pending steering / follow-up messages (mirror of pi's session
  *           queues). Populated by `queue_update` events.
+ * @property {ChatMessage[]} pending
+ *           Messages this tab sent that the agent hasn't taken yet. Kept
+ *           apart from `messages` and drawn below everything else: a message
+ *           sent mid-turn reaches the agent only after its current step, so
+ *           it belongs wherever pi's `message_end` echo lands, not where the
+ *           transcript ended when it was typed.
  */
 
 /** Initial empty state for a transcript reducer. */
@@ -49,6 +55,7 @@ export function initialTranscriptState() {
     streamingText: "",
     streamingThinking: "",
     queue: { steering: [], followUp: [] },
+    pending: [],
     /** Compaction status. `active` toggles on compaction_start / -_end so
      *  the UI can render a "compacting…" indicator while it runs. After
      *  it ends, `lastResult` lingers until the next compaction so users
@@ -238,11 +245,11 @@ export function reduceEvent(state, event, now) {
  *  invisible until the next history refetch on turn end, so an agent you
  *  launched-and-briefed appeared to be working on nothing.
  *
- *  The optimistic append is why this can't be a plain push: the sending
- *  tab already has the message on screen, tagged `pending`, and would
- *  otherwise show it twice. Confirming the first pending user message with
- *  matching text (rather than dropping any duplicate) keeps a deliberate
- *  "continue" / "continue" pair intact — two pendings, two confirmations.
+ *  The sending tab already shows the message in `state.pending` (see
+ *  addPendingMessage), so the echo takes the first pending message with
+ *  the same text off that list as it appends the row here, at the point
+ *  the agent actually read it. One pending message per echo keeps a
+ *  deliberate "continue" / "continue" pair intact.
  */
 function appendUserMessage(state, event, ts) {
   const content = typeof event.text === "string" ? event.text : "";
@@ -272,23 +279,62 @@ function appendUserMessage(state, event, ts) {
     };
   }
 
-  const pendingIdx = state.messages.findIndex(
-    (m) => m.role === "user" && m.pending && m.content === content,
-  );
+  const pending = state.pending ?? [];
+  const pendingIdx = pending.findIndex((m) => m.content === content);
+  let row = { role: "user", content, ts, ...(images.length > 0 ? { images } : {}) };
   if (pendingIdx !== -1) {
-    const messages = [...state.messages];
-    const { pending: _pending, ...confirmed } = messages[pendingIdx];
-    messages[pendingIdx] = confirmed;
-    return { ...state, messages };
+    // The images this tab attached are already decoded; keep them when the
+    // echo has none to offer.
+    const sent = pending[pendingIdx];
+    if (images.length === 0 && sent.images) row = { ...row, images: sent.images };
   }
-
   return {
     ...state,
-    messages: [
-      ...state.messages,
-      { role: "user", content, ts, ...(images.length > 0 ? { images } : {}) },
-    ],
+    messages: [...state.messages, row],
+    ...(pendingIdx !== -1 ? { pending: pending.filter((_, i) => i !== pendingIdx) } : {}),
   };
+}
+
+let nextPendingId = 1;
+
+/** Add a message this tab is sending, to show until the agent takes it. */
+export function addPendingMessage(state, msg) {
+  const row = { ...msg, role: "user", pending: true, pendingId: nextPendingId++ };
+  return { ...state, pending: [...(state.pending ?? []), row] };
+}
+
+/** Drop one pending message per entry of `texts`, e.g. queued messages an
+ *  interrupt handed back to the composer, or a send that failed. */
+export function dropPendingMessages(state, texts) {
+  let pending = state.pending ?? [];
+  if (pending.length === 0) return state;
+  for (const text of texts) {
+    const i = pending.findIndex((m) => m.content === text);
+    if (i !== -1) pending = pending.filter((_, j) => j !== i);
+  }
+  return pending === state.pending ? state : { ...state, pending };
+}
+
+/** The pending messages still waiting after history was refetched. A
+ *  refetch can land before the WebSocket echo of a message it already
+ *  contains; each user message the new history has beyond the old one
+ *  accounts for one pending message with that text. When the agent is idle
+ *  with nothing queued, nothing is waiting any more: a message that never
+ *  showed up in history (an extension command, say) is dropped too. */
+export function pendingAfterHistory(pending, prevMessages, nextMessages, idle) {
+  if (!pending || pending.length === 0) return pending ?? [];
+  if (idle) return [];
+  const own = (m) => m.role === "user" && !m.from && !m.watch;
+  const extra = new Map();
+  for (const m of nextMessages) if (own(m)) extra.set(m.content, (extra.get(m.content) ?? 0) + 1);
+  for (const m of prevMessages) if (own(m) && extra.has(m.content)) extra.set(m.content, extra.get(m.content) - 1);
+  const out = pending.filter((m) => {
+    const n = extra.get(m.content) ?? 0;
+    if (n <= 0) return true;
+    extra.set(m.content, n - 1);
+    return false;
+  });
+  return out.length === pending.length ? pending : out;
 }
 
 /** `{id, name}` of an agent sender, or null if `from` isn't one. */
@@ -321,6 +367,7 @@ export function reduceEvents(events, initial, now) {
  *  call ID so collapsing/expanding doesn't move them; non-tool messages
  *  key on their array index (which is append-only in our flow). */
 export function messageKey(msg, idx) {
+  if (msg.pendingId !== undefined) return `pending:${msg.pendingId}`;
   return msg.toolCallId ? `tc:${msg.toolCallId}:${msg.role}` : `msg:${idx}`;
 }
 
@@ -695,6 +742,12 @@ export function renderTranscriptBlocks(state, expandedItems, opts) {
       key: COMPACTION_KEY,
       html: renderCompactionRow(c),
     });
+  }
+
+  // Messages sent but not yet taken by the agent go last, below whatever
+  // it is still doing; the echo moves each one to where the agent took it.
+  for (const msg of state.pending ?? []) {
+    blocks.push({ key: messageKey(msg, -1), html: renderMessage(msg, -1, expanded, renderOpts) });
   }
   return blocks;
 }
