@@ -54,10 +54,11 @@ pru send <id> --message-file /tmp/brief.md # or: pru send <id> "<short brief>"
 ## Confirm it actually started
 
 "✓ message sent" means the server accepted the message, not that the agent
-began work. A minute later:
+began work. Don't sleep to find out. Carry on with your own work and run
+`pru list` when you next stop, or set a timer and end your turn:
 
 ```bash
-pru list
+pru watch timer 2m --note "confirm helper <id> started: out of idle, non-zero cost"
 ```
 
 The helper should be out of `idle` with non-zero tokens and cost. One

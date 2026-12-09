@@ -5,8 +5,10 @@ description: Have the pirouette server wake you with a message when something yo
 
 # Waiting with `pru watch`
 
-A tool call that sleeps or polls ties you up, hits the bash timeout, and
-dies if the server restarts. A **watch** hands the waiting to the server:
+A tool call that sleeps or polls ties you up, shows nothing while it
+waits, and dies if the server restarts; pirouette refuses a `bash` command
+that would wait for more than a few seconds. A **watch** hands the waiting
+to the server:
 you set it, end your turn, and the server sends you a message when it
 fires. The message starts a new turn, or is queued behind your current
 one.
@@ -63,6 +65,9 @@ after its whole turn.
 - After `gh pr create` or a push that should go green, run `pru watch pr
   <n>` and end your turn with a short status, rather than
   `gh pr checks --watch`.
+- Setting a watch and then sleeping until it fires defeats it: the watch's
+  message only arrives once your turn ends. Set it, then end your turn or
+  get on with other work.
 - When it fires on a failure, read the failing log
   (`gh run view <run-id> --log-failed`), fix, push, and set a new watch.
 - Don't stack duplicate watches on the same thing. Check `pru watch ls`

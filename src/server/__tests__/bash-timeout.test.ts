@@ -126,7 +126,7 @@ describe("bashTimeoutGuidance", () => {
     const text = bashTimeoutGuidance(POLICY)!;
     expect(text).toContain("30s");
     expect(text).toContain("600s");
-    expect(text).toContain("setsid");
+    expect(text).toContain("pru watch cmd");
   });
 
   it("says nothing when the policy is inert", () => {
@@ -141,7 +141,7 @@ describe("appendTimeoutHint", () => {
     ]);
     const text = (patched!.content[0] as { text: string }).text;
     expect(text).toContain("partial output");
-    expect(text).toContain("setsid");
+    expect(text).toContain("pru watch cmd");
     expect(text).toContain("30s");
   });
 
