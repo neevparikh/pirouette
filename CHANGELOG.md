@@ -16,7 +16,8 @@ follow [SemVer](https://semver.org).
   run wider. Code, tool calls and their output, and identifiers (agent,
   project, model and branch names, paths, the footer) stay monospace.
   `font: serif` / `font: mono` in the header switches back to the
-  all-monospace terminal look and is remembered per browser.
+  all-monospace terminal look and is remembered per browser. The message
+  box wraps at the same width as the prose.
 - **The chat list nests agents under the agent that launched them.** An
   agent started with `pru launch` from inside another agent is listed under
   it, to any depth, so a captain and its crew read as one tree instead of a

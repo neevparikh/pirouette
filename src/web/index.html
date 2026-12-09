@@ -260,6 +260,9 @@
          left-aligned. Code blocks and tables may run wider: they are
          scanned, not read, and wrapping or scrolling them costs more. */
       html:not(.ui-mono) .md > :not(pre, table) { max-width: 40em; }
+      /* Wrap the message box at the same measure (40em of the 15px
+         prose), so a draft reads at the width it will be shown. */
+      html:not(.ui-mono) #message-input { max-width: 600px; margin-right: auto; }
       html:not(.ui-mono) .md > pre { width: fit-content; min-width: min(40em, 100%); max-width: 100%; }
       html:not(.ui-mono) .md h2 { font-size: 1.15em; }
       .md ul, .md ol { margin: 0.5rem 0; padding-left: 1.5rem; }
