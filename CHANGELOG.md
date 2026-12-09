@@ -155,6 +155,12 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **A message you send mid-turn shows up where the agent read it.** It
+  used to be drawn where the transcript ended when you pressed send, so
+  the agent's work before it took the message appeared after it. Until
+  the agent takes it, it now sits at the bottom, below the reply in
+  progress, and then moves into place. Interrupting, or removing it from
+  the queue, takes it off the screen as well.
 - **The chat stays at the bottom after you send a multi-line message.**
   When the message box shrank back to one line the transcript could stop
   following new output, leaving the reply below the fold. Sending a

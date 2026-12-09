@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  addPendingMessage,
+  dropPendingMessages,
   initialTranscriptState,
+  pendingAfterHistory,
   messageKey,
   reduceEvent,
   reduceEvents,
@@ -14,6 +17,28 @@ import {
 
 // --- reducer tests ---
 
+describe("pendingAfterHistory", () => {
+  const pend = (...texts) =>
+    texts.reduce((s, t, i) => addPendingMessage(s, { content: t, ts: i }), initialTranscriptState()).pending;
+  const user = (content, extra = {}) => ({ role: "user", content, ts: 0, ...extra });
+
+  it("drops pending messages the refetched history already has", () => {
+    const prev = [user("continue")];
+    const next = [user("continue"), user("continue"), user("later")];
+    const out = pendingAfterHistory(pend("continue", "continue", "later", "new"), prev, next, false);
+    expect(out.map((m) => m.content)).toEqual(["continue", "new"]);
+  });
+
+  it("doesn't count another agent's message as this tab's", () => {
+    const out = pendingAfterHistory(pend("hi"), [], [user("hi", { from: { id: "x", name: "p" } })], false);
+    expect(out).toHaveLength(1);
+  });
+
+  it("drops everything once the agent is idle with nothing queued", () => {
+    expect(pendingAfterHistory(pend("/fast"), [], [], true)).toEqual([]);
+  });
+});
+
 describe("reduceEvent", () => {
   it("starts fresh from initial state", () => {
     expect(initialTranscriptState()).toEqual({
@@ -21,17 +46,17 @@ describe("reduceEvent", () => {
       streamingText: "",
       streamingThinking: "",
       queue: { steering: [], followUp: [] },
+      pending: [],
       compaction: { active: false, reason: null, lastResult: null },
     });
   });
 
   it("a watch message doesn't confirm a pending row with the same text", () => {
-    const s0 = { ...initialTranscriptState(), messages: [{ role: "user", content: "same", ts: 0, pending: true }] };
+    const s0 = addPendingMessage(initialTranscriptState(), { content: "same", ts: 0 });
     const watch = { id: "w1", kind: "timer", summary: "Timer finished (1h)." };
     const s1 = reduceEvent(s0, { type: "message_end", role: "user", text: "same", watch }, 5);
-    expect(s1.messages).toHaveLength(2);
-    expect(s1.messages[0].pending).toBe(true);
-    expect(s1.messages[1]).toEqual({ role: "user", content: "same", ts: 5, watch });
+    expect(s1.pending).toHaveLength(1);
+    expect(s1.messages).toEqual([{ role: "user", content: "same", ts: 5, watch }]);
   });
 
   it("accumulates text deltas", () => {
@@ -187,12 +212,43 @@ describe("reduceEvent", () => {
   });
 
   it("confirms an optimistic pending message instead of duplicating it", () => {
-    const s0 = {
-      ...initialTranscriptState(),
-      messages: [{ role: "user", content: "hi", ts: 1, pending: true }],
-    };
+    const s0 = addPendingMessage(initialTranscriptState(), { content: "hi", ts: 1 });
     const s1 = reduceEvent(s0, { type: "message_end", role: "user", text: "hi" }, 7);
-    expect(s1.messages).toEqual([{ role: "user", content: "hi", ts: 1 }]);
+    expect(s1.messages).toEqual([{ role: "user", content: "hi", ts: 7 }]);
+    expect(s1.pending).toEqual([]);
+  });
+
+  it("places a message sent mid-turn where the agent took it, not where it was typed", () => {
+    let s = reduceEvents([
+      { type: "message_end", role: "user", text: "go" },
+      { type: "tool_execution_start", toolName: "bash", toolCallId: "c1", args: {} },
+    ]);
+    s = addPendingMessage(s, { content: "also do Y", ts: 1 });
+    s = reduceEvents(
+      [
+        { type: "tool_execution_end", toolName: "bash", toolCallId: "c1", result: { content: [] } },
+        { type: "message_start", role: "assistant" },
+        { type: "message_update", updateType: "text_delta", delta: "done with X" },
+        { type: "message_end", role: "assistant" },
+        { type: "message_end", role: "user", text: "also do Y" },
+      ],
+      s,
+    );
+    expect(s.messages.map((m) => [m.role, m.content])).toEqual([
+      ["user", "go"],
+      ["tool", ""],
+      ["tool_result", ""],
+      ["assistant", "done with X"],
+      ["user", "also do Y"],
+    ]);
+    expect(s.pending).toEqual([]);
+  });
+
+  it("keeps the images this tab attached when the echo has none", () => {
+    const images = [{ dataUrl: "data:image/png;base64,AA==", mimeType: "image/png" }];
+    const s0 = addPendingMessage(initialTranscriptState(), { content: "look", ts: 1, images });
+    const s1 = reduceEvent(s0, { type: "message_end", role: "user", text: "look" }, 7);
+    expect(s1.messages).toEqual([{ role: "user", content: "look", ts: 7, images }]);
   });
 
   it("keeps the sender on a message from another agent", () => {
@@ -202,43 +258,36 @@ describe("reduceEvent", () => {
   });
 
   it("does not let an agent's message confirm the user's pending one", () => {
-    const s0 = {
-      ...initialTranscriptState(),
-      messages: [{ role: "user", content: "hi", ts: 1, pending: true }],
-    };
+    const s0 = addPendingMessage(initialTranscriptState(), { content: "hi", ts: 1 });
     const from = { id: "a1b2c3d4", name: "parent" };
     const s1 = reduceEvent(s0, { type: "message_end", role: "user", text: "hi", from }, 7);
-    expect(s1.messages).toEqual([
-      { role: "user", content: "hi", ts: 1, pending: true },
-      { role: "user", content: "hi", ts: 7, from },
-    ]);
+    expect(s1.messages).toEqual([{ role: "user", content: "hi", ts: 7, from }]);
+    expect(s1.pending).toHaveLength(1);
   });
 
   it("confirms one pending message per echo when the same text is sent twice", () => {
-    const s0 = {
-      ...initialTranscriptState(),
-      messages: [
-        { role: "user", content: "continue", ts: 1, pending: true },
-        { role: "user", content: "continue", ts: 2, pending: true },
-      ],
-    };
+    let s0 = addPendingMessage(initialTranscriptState(), { content: "continue", ts: 1 });
+    s0 = addPendingMessage(s0, { content: "continue", ts: 2 });
     const s1 = reduceEvent(s0, { type: "message_end", role: "user", text: "continue" }, 7);
-    expect(s1.messages.map((m) => m.pending)).toEqual([undefined, true]);
+    expect(s1.messages).toHaveLength(1);
+    expect(s1.pending).toHaveLength(1);
     const s2 = reduceEvent(s1, { type: "message_end", role: "user", text: "continue" }, 8);
-    expect(s2.messages.map((m) => m.pending)).toEqual([undefined, undefined]);
     expect(s2.messages).toHaveLength(2);
+    expect(s2.pending).toEqual([]);
   });
 
   it("appends a streamed user message that doesn't match any pending one", () => {
-    const s0 = {
-      ...initialTranscriptState(),
-      messages: [{ role: "user", content: "mine", ts: 1, pending: true }],
-    };
+    const s0 = addPendingMessage(initialTranscriptState(), { content: "mine", ts: 1 });
     const s1 = reduceEvent(s0, { type: "message_end", role: "user", text: "theirs" }, 7);
-    expect(s1.messages).toEqual([
-      { role: "user", content: "mine", ts: 1, pending: true },
-      { role: "user", content: "theirs", ts: 7 },
-    ]);
+    expect(s1.messages).toEqual([{ role: "user", content: "theirs", ts: 7 }]);
+    expect(s1.pending.map((m) => m.content)).toEqual(["mine"]);
+  });
+
+  it("drops one pending message per text handed back", () => {
+    let s = addPendingMessage(initialTranscriptState(), { content: "a", ts: 1 });
+    s = addPendingMessage(s, { content: "b", ts: 2 });
+    s = addPendingMessage(s, { content: "a", ts: 3 });
+    expect(dropPendingMessages(s, ["a", "zzz"]).pending.map((m) => m.ts)).toEqual([2, 3]);
   });
 
   it("keeps in-flight assistant streaming intact around a user message", () => {
@@ -821,6 +870,20 @@ describe("renderTranscriptBlocks", () => {
     for (const b of blocks) {
       expect(b.html).toContain(`data-msg-key="${b.key}"`);
     }
+  });
+
+  it("draws messages the agent hasn't taken yet below its in-flight reply", () => {
+    let state = {
+      ...initialTranscriptState(),
+      messages: [{ role: "user", content: "go", ts: 1 }],
+      streamingText: "working",
+    };
+    state = addPendingMessage(state, { content: "and then Y", ts: 2 });
+    const blocks = renderTranscriptBlocks(state);
+    const pendingKey = `pending:${state.pending[0].pendingId}`;
+    expect(blocks.map((b) => b.key)).toEqual(["msg:0", STREAMING_TEXT_KEY, pendingKey]);
+    expect(blocks[2].html).toContain(`data-msg-key="${pendingKey}"`);
+    expect(blocks[2].html).toContain("and then Y");
   });
 
   it("emits each tool/tool_result as its own row (no grouping widget)", () => {

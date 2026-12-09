@@ -21,7 +21,10 @@ import {
   SIDEBAR_DEFAULT_WIDTH,
 } from "./render.js";
 import {
+  addPendingMessage,
+  dropPendingMessages,
   initialTranscriptState,
+  pendingAfterHistory,
   reduceEvent,
   renderThinkingBody,
   renderTranscriptBlocks,
@@ -1661,12 +1664,19 @@ async function fetchHistory(agentId) {
     if (!res.ok) return;
     const data = await res.json();
     if (Array.isArray(data.messages)) {
-      const prevMessages = stateFor(agentId).messages;
+      const prev = stateFor(agentId);
+      const prevMessages = prev.messages;
+      const agent = agents.find((a) => a.id === agentId);
+      const idle =
+        agent?.state !== "running" &&
+        prev.queue.steering.length === 0 &&
+        prev.queue.followUp.length === 0;
       transcriptByAgent[agentId] = {
         // History replaces messages, not live queue/compaction status. In
         // particular, don't erase a failure as soon as history is fetched.
-        ...stateFor(agentId),
+        ...prev,
         messages: reuseUnchangedMessages(prevMessages, data.messages),
+        pending: pendingAfterHistory(prev.pending, prevMessages, data.messages, idle),
         streamingText: "",
         streamingThinking: "",
       };
@@ -2959,7 +2969,10 @@ function renderMessages() {
   } else {
     const state = stateFor(selectedAgentId);
     const isEmpty =
-      state.messages.length === 0 && !state.streamingText && !state.streamingThinking;
+      state.messages.length === 0 &&
+      state.pending.length === 0 &&
+      !state.streamingText &&
+      !state.streamingThinking;
     if (isEmpty) {
       // Distinguish two empty cases:
       //   - history is still being fetched -> "loading..." so the user
@@ -3106,7 +3119,9 @@ $queueStrip.addEventListener("click", async (e) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind, index, text }),
     });
-    if (!res.ok && res.status !== 409) {
+    if (res.ok) {
+      dropPending(agentId, [text]);
+    } else if (res.status !== 409) {
       const data = await res.json().catch(() => ({}));
       alert(`Failed to remove queued message: ${data.error || res.statusText}`);
     }
@@ -3399,29 +3414,18 @@ async function sendMessage() {
   pendingFiles = [];
   renderAttachmentStrip();
 
-  // Optimistic local append so the user sees their message immediately.
-  //
-  // `pending` marks it as not-yet-confirmed by the server. Pi echoes every
-  // user turn back as a `message_end` event, which the transcript reducer
-  // renders (that's how messages from `pru send` and from other tabs show
-  // up). Without the flag, our own message would land twice: once here,
-  // once off the event. reduceEvent clears it when the echo arrives.
-  const prev = stateFor(targetId);
-  transcriptByAgent[targetId] = {
-    ...prev,
-    messages: [
-      ...prev.messages,
-      {
-        role: "user",
-        content: body,
-        pending: true,
-        ts: Date.now(),
-        ...(imagesForThisSend.length > 0
-          ? { images: imagesForThisSend.map((i) => ({ dataUrl: i.dataUrl, mimeType: i.mimeType })) }
-          : {}),
-      },
-    ],
-  };
+  // Show the message straight away, below the transcript, until the agent
+  // takes it. Pi echoes every user turn back as a `message_end` event,
+  // which the transcript reducer renders where it lands (that's also how
+  // messages from `pru send` and from other tabs show up), dropping this
+  // pending copy as it does. Mid-turn, that can be several steps later.
+  transcriptByAgent[targetId] = addPendingMessage(stateFor(targetId), {
+    content: body,
+    ts: Date.now(),
+    ...(imagesForThisSend.length > 0
+      ? { images: imagesForThisSend.map((i) => ({ dataUrl: i.dataUrl, mimeType: i.mimeType })) }
+      : {}),
+  });
   // IMPORTANT: mark history as "loaded" so the upcoming selectAgent doesn't
   // call fetchHistory before the server has processed our POST. Otherwise
   // the empty server response would wipe this optimistic append; the next
@@ -3480,10 +3484,22 @@ async function sendMessage() {
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       console.error("send failed:", data.error || res.statusText);
+      dropPending(targetId, [body]);
     }
   } catch (err) {
     console.error("send error:", err);
+    dropPending(targetId, [body]);
   }
+}
+
+/** Take messages off the "sent, not yet taken" list at the bottom of an
+ *  agent's transcript: they won't be reaching the agent. */
+function dropPending(agentId, texts) {
+  const prev = stateFor(agentId);
+  const next = dropPendingMessages(prev, texts);
+  if (next === prev) return;
+  transcriptByAgent[agentId] = next;
+  if (agentId === selectedAgentId) renderMessages();
 }
 
 async function stopAgent() {
@@ -3517,6 +3533,7 @@ async function interruptAgent() {
       ...(result.cleared?.steering ?? []),
       ...(result.cleared?.followUp ?? []),
     ];
+    dropPending(agentId, dropped);
     // Only restore into the composer if the user is still looking at the
     // agent we interrupted — otherwise we'd paste one chat's queue into
     // another chat's input box.
@@ -3557,7 +3574,7 @@ async function rollbackAgent(beforeTs) {
   }
   let target = null;
   for (let i = end; i >= 0; i--) {
-    if (messages[i].role === "user" && !messages[i].pending) {
+    if (messages[i].role === "user") {
       target = messages[i];
       break;
     }
