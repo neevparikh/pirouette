@@ -27,6 +27,7 @@ import { StateManager } from "./state.js";
 import { dashboardCsp, IMAGE_DOCUMENT_CSP } from "./content-security.js";
 import { saveUpload, UploadError } from "./uploads.js";
 import { sendCompressible, StaticFileCache } from "./http-body.js";
+import { UiVersionWatcher } from "./ui-version.js";
 import type {
   CreateAgentRequest,
   CreateProjectRequest,
@@ -195,6 +196,13 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   // owns the socket set) keeps the dependency graph clean.
   agentManager.onWsBroadcast((envelope) => {
     broadcast(envelope);
+  });
+
+  // Dashboard updates that skip the restart (see ui-version.ts) reach open
+  // tabs through this.
+  const uiVersion = new UiVersionWatcher(webDir, (version) => {
+    console.log(`[pirouette] dashboard files changed (ui version ${version})`);
+    broadcast({ kind: "ui_version", version });
   });
 
   function broadcast(envelope: WsEnvelope): void {
@@ -1498,6 +1506,8 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
       projects: projectManager.getAllProjects(),
     } satisfies WsEnvelope);
     safeSend({ kind: "agent_watches", counts: watchManager.countByAgent() } satisfies WsEnvelope);
+    const ui = uiVersion.current();
+    if (ui) safeSend({ kind: "ui_version", version: ui } satisfies WsEnvelope);
 
     // Prime the fast-mode badge so a freshly-loaded / reconnected client
     // shows the ⚡ state immediately instead of waiting for the next turn to
@@ -1668,6 +1678,7 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
 
   await agentManager.resumeAll();
   await watchManager.start();
+  await uiVersion.start();
 
   await new Promise<void>((resolve) => {
     server.listen(port, host, () => {
@@ -1679,6 +1690,7 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   const shutdown = async () => {
     console.log("\n[pirouette] shutting down...");
     await watchManager.stop();
+    uiVersion.stop();
     hostCommands.stopAll();
     await agentManager.shutdown();
     for (const ws of wsClients) ws.close();

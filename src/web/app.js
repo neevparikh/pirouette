@@ -1993,11 +1993,58 @@ function handleWsMessage(envelope) {
       renderFastModeBadge();
       break;
 
+    case "ui_version":
+      handleUiVersion(envelope.version);
+      break;
+
     case "error":
       console.error("[server]", envelope.message);
       break;
   }
 }
+
+// --- dashboard updates ---
+//
+// An update that changes only the dashboard skips the server restart, so
+// the socket stays up and this tab keeps running the old code. The server
+// sends the dashboard's version on connect and whenever its files change;
+// the first one this page sees is the version it loaded. When they differ,
+// offer a reload, and take it unprompted while the tab is in the
+// background and nothing typed would be lost.
+
+/** Version of the dashboard this page loaded, from the first ui_version. */
+let loadedUiVersion = null;
+let uiUpdateAvailable = false;
+const $uiUpdateBanner = document.getElementById("ui-update-banner");
+
+function handleUiVersion(version) {
+  if (!version) return;
+  if (loadedUiVersion === null) {
+    loadedUiVersion = version;
+    return;
+  }
+  uiUpdateAvailable = version !== loadedUiVersion;
+  $uiUpdateBanner.classList.toggle("hidden", !uiUpdateAvailable);
+  reloadForUiUpdateIfIdle();
+}
+
+/** True if reloading would throw away something the user typed or
+ *  attached: the message box, attachments, or any other text field. */
+function hasUnsavedInput() {
+  if (pendingImages.length > 0 || pendingFiles.length > 0) return true;
+  const fields = document.querySelectorAll(
+    'textarea, input:not([type]), input[type="text"], input[type="search"]',
+  );
+  return [...fields].some((el) => el.value.trim() !== "");
+}
+
+function reloadForUiUpdateIfIdle() {
+  if (!uiUpdateAvailable || document.visibilityState !== "hidden" || hasUnsavedInput()) return;
+  location.reload();
+}
+
+document.getElementById("ui-update-reload").addEventListener("click", () => location.reload());
+document.addEventListener("visibilitychange", reloadForUiUpdateIfIdle);
 
 function handleAgentEvent(agentId, event) {
   const prev = stateFor(agentId);
