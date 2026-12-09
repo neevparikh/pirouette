@@ -222,6 +222,7 @@ describe("StateManager round-trip (save + reload)", () => {
       },
       errorMessage: "boom",
       parentAgentId: "deadbeef",
+      launchedBy: "cafef00d",
       archived: true,
       interruptedTurn: true,
     };

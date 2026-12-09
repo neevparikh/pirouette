@@ -27,6 +27,12 @@ export interface AgentConfig {
    *  so the sidebar can show fork relationships (`agentA → forked-from-agentB`).
    *  Null for top-level agents created via `pru launch` or @-mention. */
   parentAgentId?: string | null;
+  /** Agent ID that launched this one (`pru launch` run from inside that
+   *  agent). The sidebar nests an agent under its launcher. Null when a
+   *  person created it. A handoff moves this along with the work: the
+   *  successor takes over both the outgoing agent's launcher and the agents
+   *  it launched. */
+  launchedBy?: string | null;
   /** Whether the user has archived this agent. Archived agents remain
    *  fully functional and on disk; the dashboard hides them from the
    *  default sidebar listing unless "show archived" is toggled on. */
@@ -307,6 +313,9 @@ export interface CreateAgentRequest {
   projectName?: string;
   model?: string;
   thinkingLevel?: string;
+  /** Agent (id or name) whose shell is creating this one. `pru launch`
+   *  fills it in; an unknown or ambiguous ref is ignored. */
+  launchedBy?: string;
 }
 
 /** Request body for POST /api/projects. */

@@ -84,6 +84,12 @@ describe("AgentManager auto-named chats", () => {
     expect(config.model).toBe("other/picked-model");
   });
 
+  it("records the agent that launched the chat", async () => {
+    const { manager } = await makeManager();
+    expect((await manager.createAgent({ name: "helper", launchedBy: "captain1" })).launchedBy).toBe("captain1");
+    expect((await manager.createAgent({ name: "by-hand" })).launchedBy).toBeNull();
+  });
+
   it("avoids an existing chat's name", async () => {
     process.env.PIROUETTE_DEFAULT_MODEL = "acme/default-model";
     const { manager } = await makeManager();

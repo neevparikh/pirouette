@@ -498,7 +498,7 @@ of the latest message. Quoting leaves the highlight where it is, so you can
 type an answer, move on and quote the next one. The highlight goes away when
 you send, switch chats, or press <kbd>Esc</kbd> while the agent isn't running.
 Chats are stepped through in the order the sidebar shows them, skipping
-collapsed projects and hidden archived chats.
+collapsed projects, closed agent trees and hidden archived chats.
 
 When the cursor isn't in a text box, the letter and bracket keys work
 without <kbd>Alt</kbd> (<kbd>J</kbd>, <kbd>K</kbd>, <kbd>R</kbd>,
@@ -669,6 +669,18 @@ tracks them with watches, reviews what they ship, and gives you a short
 "needs you / new / in progress" digest instead of every detail. Start one
 with something like `pru launch payments-captain` and a first message of
 "You're the captain for <area>. Use the captain skill."
+
+**Agent trees.** An agent that another agent started with `pru launch` is
+listed under its launcher in the chat list, and so is a fork under the chat
+it was forked from, to any depth. A chat with chats under it starts closed:
+its row shows how many it hides (`+3`, green while any of them is working,
+red if one has failed), and the ▸ beside it opens one level. Opening a chat
+some other way (a link, a question it asks you) opens the trees above it.
+A launched agent stays under its launcher even when it works in a different
+project, with that project's name beside it. Archiving a launcher moves its
+agents up to the top level; a handoff gives them, and the outgoing agent's
+place in the tree, to the successor. Agents launched before this was
+recorded stay at the top level.
 
 ### Blocked turns: rolling back
 

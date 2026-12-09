@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+
+import { buildLaunchBody } from "../launch.js";
+
+const INSIDE = { PI_SESSION_FILE: "/d/sessions/captain-a1b2c3d4/s.jsonl" } as NodeJS.ProcessEnv;
+
+describe("buildLaunchBody", () => {
+  it("names the calling agent as the launcher from inside one", () => {
+    expect(buildLaunchBody("helper", { project: "proj", thinking: "off" }, INSIDE)).toEqual({
+      name: "helper",
+      projectName: "proj",
+      model: undefined,
+      thinkingLevel: "off",
+      launchedBy: "a1b2c3d4",
+    });
+  });
+
+  it("names no launcher from a human shell", () => {
+    expect(buildLaunchBody("helper", {}, {} as NodeJS.ProcessEnv)).not.toHaveProperty("launchedBy");
+  });
+});

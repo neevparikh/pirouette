@@ -9,6 +9,15 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **The chat list nests agents under the agent that launched them.** An
+  agent started with `pru launch` from inside another agent is listed under
+  it, to any depth, so a captain and its crew read as one tree instead of a
+  flat list of names. Trees start closed: the launcher's row shows how many
+  chats it hides and whether any of them is working, has failed or is
+  waiting on you, and the ▸ beside it opens one level. Forks nest the same
+  way. A handoff passes the outgoing agent's launcher and its launched
+  agents to the successor. Only launches made after this update are
+  recorded. See "Agent trees" in the README.
 - **Keyboard shortcuts for reading, replying and switching chats.** Hold
   Alt (Option on a Mac): ↑/↓ or K/J move a highlight over the passages of
   the agent's messages (with Shift, a message at a time), Enter or R quotes

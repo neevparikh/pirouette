@@ -33,6 +33,8 @@ import {
  *    - `branchName` defaults to null (unknown for old agents)
  *    - `parentAgentId` defaults to null (top-level agent) for records
  *      saved before forking existed
+ *    - `launchedBy` defaults to null for records saved before launches
+ *      were tracked
  *    - `archived` defaults to false for records saved before archiving
  *      existed
  */
@@ -54,6 +56,7 @@ function migrateAgent(
     usage: agent.usage ?? emptyUsage(),
     errorMessage: agent.errorMessage ?? null,
     parentAgentId: agent.parentAgentId ?? null,
+    launchedBy: agent.launchedBy ?? null,
     // Whether the user has archived this agent. Archived agents are
     // hidden from the default dashboard listing but not deleted.
     archived: agent.archived ?? false,
