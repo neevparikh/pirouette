@@ -398,7 +398,7 @@ export function renderMessage(msg, idx, expandedItems, opts) {
     let userBody = "";
     if (msg.content) {
       if (opts && opts.widthCols) {
-        userBody = renderMessageMarkdown(msg.content, { widthCols: opts.widthCols });
+        userBody = renderMessageMarkdown(msg.content, { widthCols: opts.widthCols, flow: opts.flow });
       } else {
         userBody = `<pre class="whitespace-pre-wrap">${escHtml(msg.content)}</pre>`;
       }
@@ -429,6 +429,7 @@ export function renderMessage(msg, idx, expandedItems, opts) {
       // flow-layout math without putting block elements inside a <pre>.
       const streamBody = renderMessageMarkdown(msg.content, {
         widthCols: opts?.widthCols,
+        flow: opts?.flow,
         raw: rawAssistant || !opts?.widthCols,
         cursor: '<span class="animate-pulse text-base16-green streaming-cursor">▊</span>',
       });
@@ -441,6 +442,7 @@ export function renderMessage(msg, idx, expandedItems, opts) {
     // width-aware terminal renderer. The raw toggle bypasses both.
     const body = renderMessageMarkdown(msg.content, {
       widthCols: opts?.widthCols,
+      flow: opts?.flow,
       raw: rawAssistant,
       agentId: opts?.agentId,
       quotable: true,
@@ -535,6 +537,7 @@ export function renderMessage(msg, idx, expandedItems, opts) {
 export function renderThinkingBody(text, key, expanded, opts, streaming = false) {
   const body = renderMessageMarkdown(text, {
     widthCols: opts?.widthCols,
+    flow: opts?.flow,
     cursor: streaming ? '<span class="animate-pulse text-base16-500 streaming-cursor">▊</span>' : "",
   });
   return renderMessagePreview(body, key, expanded, "thinking");
@@ -794,6 +797,7 @@ const renderCache = new WeakMap();
 function renderMessageMemo(orig, msg, idx, key, dep, expanded, opts) {
   const isExpanded = expanded.has(key);
   const widthCols = opts.widthCols;
+  const flow = !!opts.flow;
   const raw = !!opts.rawAssistant;
   const agentId = opts.agentId;
   const agentRunning = opts.agentRunning;
@@ -804,6 +808,7 @@ function renderMessageMemo(orig, msg, idx, key, dep, expanded, opts) {
     hit.dep === dep &&
     hit.isExpanded === isExpanded &&
     hit.widthCols === widthCols &&
+    hit.flow === flow &&
     hit.raw === raw &&
     hit.agentId === agentId &&
     hit.agentRunning === agentRunning
@@ -811,7 +816,7 @@ function renderMessageMemo(orig, msg, idx, key, dep, expanded, opts) {
     return hit.html;
   }
   const html = renderMessage(msg, idx, expanded, opts);
-  renderCache.set(orig, { idx, dep, isExpanded, widthCols, raw, agentId, agentRunning, html });
+  renderCache.set(orig, { idx, dep, isExpanded, widthCols, flow, raw, agentId, agentRunning, html });
   return html;
 }
 
@@ -842,7 +847,7 @@ function renderCompactionRow(c) {
     const reasonLabel = compactionReasonLabel(c.reason);
     return `
       <div class="message-enter px-2 py-1" data-msg-key="${COMPACTION_KEY}">
-        <div class="flex items-baseline gap-2 text-xs font-mono text-base16-orange bg-base16-orange/10 border border-base16-orange/20 rounded px-2 py-1">
+        <div class="flex items-baseline gap-2 text-xs text-base16-orange bg-base16-orange/10 border border-base16-orange/20 rounded px-2 py-1">
           <span class="pulse-dot text-base16-orange">●</span>
           <span>compacting context…${escHtml(reasonLabel)}</span>
         </div>
@@ -854,7 +859,7 @@ function renderCompactionRow(c) {
   if (r.aborted) {
     return `
       <div class="message-enter px-2 py-1" data-msg-key="${COMPACTION_KEY}">
-        <div class="flex items-baseline gap-2 text-xs font-mono text-base16-red bg-base16-red/10 border border-base16-red/20 rounded px-2 py-1">
+        <div class="flex items-baseline gap-2 text-xs text-base16-red bg-base16-red/10 border border-base16-red/20 rounded px-2 py-1">
           <span>×</span>
           <span>compaction aborted${escHtml(reasonLabel)}${r.willRetry ? " (will retry)" : ""}</span>
         </div>
@@ -865,7 +870,7 @@ function renderCompactionRow(c) {
     // wrong and nothing needs doing, so don't dress it up as a failure.
     return `
       <div class="message-enter px-2 py-1" data-msg-key="${COMPACTION_KEY}">
-        <div class="flex items-baseline gap-2 text-xs font-mono text-base16-500 border border-base16-700 rounded px-2 py-1">
+        <div class="flex items-baseline gap-2 text-xs text-base16-500 border border-base16-700 rounded px-2 py-1">
           <span>–</span>
           <span>compaction skipped${escHtml(reasonLabel)}: ${
             /already compacted/i.test(r.errorMessage) ? "already compacted" : "nothing to compact yet"
@@ -882,7 +887,7 @@ function renderCompactionRow(c) {
           <div class="mt-1">The agent may need a manual /compact or /handoff to continue.</div>`;
     return `
       <div class="message-enter px-2 py-1" data-msg-key="${COMPACTION_KEY}">
-        <div role="alert" class="text-xs font-mono text-base16-red bg-base16-red/10 border border-base16-red/20 rounded px-2 py-1">
+        <div role="alert" class="text-xs text-base16-red bg-base16-red/10 border border-base16-red/20 rounded px-2 py-1">
           <div>× compaction failed${escHtml(reasonLabel)}</div>
           <div class="whitespace-pre-wrap break-words mt-1">${escHtml(r.errorMessage)}</div>${hint}
         </div>
@@ -892,7 +897,7 @@ function renderCompactionRow(c) {
     // Older servers omit the result. An unknown outcome is not success.
     return `
       <div class="message-enter px-2 py-1" data-msg-key="${COMPACTION_KEY}">
-        <div class="text-xs font-mono text-base16-orange bg-base16-orange/10 border border-base16-orange/20 rounded px-2 py-1">
+        <div class="text-xs text-base16-orange bg-base16-orange/10 border border-base16-orange/20 rounded px-2 py-1">
           <span>compaction ended without a result${escHtml(reasonLabel)}</span>
         </div>
       </div>`;
@@ -904,7 +909,7 @@ function renderCompactionRow(c) {
     : "";
   return `
     <div class="message-enter px-2 py-1" data-msg-key="${COMPACTION_KEY}">
-      <div class="flex items-baseline gap-2 text-xs font-mono text-base16-green bg-base16-green/10 border border-base16-green/20 rounded px-2 py-1">
+      <div class="flex items-baseline gap-2 text-xs text-base16-green bg-base16-green/10 border border-base16-green/20 rounded px-2 py-1">
         <span>✓</span>
         <span>context compacted${escHtml(reasonLabel)}${escHtml(tokenLabel)}</span>
       </div>

@@ -44,7 +44,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: mono,
+        // The interface font: a serif, or the monospace stack under
+        // `html.ui-mono` (see --ui-font in index.html).
+        sans: "var(--ui-font)",
         mono,
         display: ["Zilla Slab", "Roboto Slab", "ui-serif", "Georgia", "serif"],
       },

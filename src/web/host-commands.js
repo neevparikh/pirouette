@@ -114,7 +114,7 @@ export function initHostCommands(doc = document) {
 
         const run = describeRun(c);
         const state = doc.createElement("span");
-        state.className = `flex-none text-xs font-mono ${TONE_CLASS[run.tone]}`;
+        state.className = `flex-none text-xs ${TONE_CLASS[run.tone]}`;
         state.textContent = run.text;
 
         const running = c.state === "running";
