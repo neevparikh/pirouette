@@ -134,6 +134,28 @@ const HANDOFF_PARENT_STOP_DELAY_MS = 5_000;
  *  checks whether the turn has ended. */
 const COMPACT_AFTER_TURN_POLL_MS = 500;
 
+/** The queued message a client asked to remove isn't waiting any more:
+ *  the queue changed under it, or the agent has already taken it. */
+export class QueuedMessageGoneError extends Error {
+  constructor() {
+    super("That message is no longer queued");
+    this.name = "QueuedMessageGoneError";
+  }
+}
+
+/** Text of a queued user message, joined the way pi joins it when it
+ *  matches a delivered message against its display queue. */
+function queuedUserText(msg: unknown): string | undefined {
+  const m = msg as { role?: unknown; content?: unknown };
+  if (m?.role !== "user") return undefined;
+  if (typeof m.content === "string") return m.content;
+  if (!Array.isArray(m.content)) return undefined;
+  return m.content
+    .filter((b): b is { type: "text"; text: string } => b?.type === "text" && typeof b.text === "string")
+    .map((b) => b.text)
+    .join("");
+}
+
 /** Name for the agent taking over from `name`: `foo` → `foo-2` → `foo-3`.
  *  Successive handoffs on a long-running task read as one numbered series
  *  in the sidebar instead of `foo-handoff-handoff-handoff`. */
@@ -2377,6 +2399,65 @@ export class AgentManager {
     this.markError(config, err instanceof Error ? err.message : String(err));
   }
 
+  /** Drop one queued steering / follow-up message before pi delivers it.
+   *  The dashboard's × on a queue chip.
+   *
+   *  Pi has no public API for this: `clearQueue()` drops everything, and
+   *  re-queueing the rest through `steer()` would re-run input hooks and
+   *  lose image attachments. So this edits pi's two parallel queues
+   *  directly: the session's display texts (`_steeringMessages` /
+   *  `_followUpMessages`, what `queue_update` reports) and the agent's
+   *  pending `AgentMessage`s (`agent.steeringQueue` / `followUpQueue`).
+   *  Everything here is synchronous, so the agent loop can't drain the
+   *  queue halfway through.
+   *
+   *  `index` and `text` identify the chip as the client last saw it. Throws
+   *  `QueuedMessageGoneError` if that message is no longer waiting —
+   *  either the queue changed or the agent has already taken it. */
+  removeQueuedMessage(
+    id: string,
+    kind: "steering" | "followUp",
+    index: number,
+    text: string,
+  ): { steering: string[]; followUp: string[] } {
+    const handle = this.handles.get(id);
+    if (!handle) throw new Error(`Agent ${id} is not running`);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const session = handle.session as any;
+    const texts: unknown = kind === "steering" ? session._steeringMessages : session._followUpMessages;
+    const pending: unknown =
+      session.agent?.[kind === "steering" ? "steeringQueue" : "followUpQueue"]?.messages;
+    if (!Array.isArray(texts) || !Array.isArray(pending)) {
+      throw new Error("This pi version doesn't expose its message queue; can't remove a single message");
+    }
+    if (texts[index] !== text) throw new QueuedMessageGoneError();
+
+    // The agent's queue can hold messages the display list doesn't (custom
+    // messages queued by extensions), and the display list can hold
+    // messages the agent has already drained but not yet started (pi drops
+    // a text when its `message_start` arrives). Both are FIFO, so match by
+    // text counting from the back: the k-th identical text from the end of
+    // the display list is the k-th matching message from the end of the
+    // agent's queue.
+    const fromEnd = texts.slice(index + 1).filter((t) => t === text).length;
+    const matches: number[] = [];
+    pending.forEach((msg, i) => {
+      if (queuedUserText(msg) === text) matches.push(i);
+    });
+    const target = matches[matches.length - 1 - fromEnd];
+    if (target === undefined) throw new QueuedMessageGoneError();
+
+    const [removed] = pending.splice(target, 1);
+    texts.splice(index, 1);
+    session._queuedMessagesWithImages?.delete?.(removed);
+    if (typeof session._emitQueueUpdate === "function") session._emitQueueUpdate();
+    console.log(`[agent-manager] removed queued ${kind} message ${index} for ${id}`);
+    return {
+      steering: [...(session._steeringMessages ?? [])],
+      followUp: [...(session._followUpMessages ?? [])],
+    };
+  }
+
   /** Interrupt whatever the agent is doing right now, WITHOUT tearing the
    *  session down. This is the dashboard's Escape key, and the analogue of
    *  hitting Escape in pi's TUI:
@@ -2894,9 +2975,14 @@ export class AgentManager {
 
     // Compaction settings depend on the model's context window, so they are
     // applied below (once the model is resolved) via applyOverrides().
+    // Queued messages go to the agent together at its next chance rather
+    // than one per turn: several messages typed during a long turn are one
+    // thought, and drip-feeding them costs a model call each.
     const settingsManager = SettingsManager.inMemory({
       compaction: { enabled: true },
       retry: { enabled: true, maxRetries: 3 },
+      steeringMode: "all",
+      followUpMode: "all",
     });
 
     // Resolve the model strictly. We do NOT let the pi SDK fall back to

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { getConfig } from "../config.js";
-import { AgentManager } from "./agent-manager.js";
+import { AgentManager, QueuedMessageGoneError } from "./agent-manager.js";
 import { parseNotifyRequest } from "./agent-notify.js";
 import { HostCommandRunner, resolveHostCommands } from "./host-commands.js";
 import { ProjectManager } from "./project-manager.js";
@@ -1025,6 +1025,46 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
           json(res, 200, result);
         } catch (err) {
           error(res, 500, err instanceof Error ? err.message : String(err));
+        }
+        return;
+      }
+
+      // Drop one queued steering / follow-up message (the × on a queue chip
+      // in the dashboard). `index` + `text` name the message as the client
+      // last saw it; 409 if it has since been delivered or the queue moved.
+      if (method === "POST" && sub === "/queue/remove") {
+        if (!agentManager.isRunning(agentId)) {
+          error(res, 409, "Agent is not running");
+          return;
+        }
+        try {
+          const body = JSON.parse(await readBody(req)) as {
+            kind?: unknown;
+            index?: unknown;
+            text?: unknown;
+          };
+          if (body.kind !== "steering" && body.kind !== "followUp") {
+            error(res, 400, 'kind must be "steering" or "followUp"');
+            return;
+          }
+          if (typeof body.index !== "number" || !Number.isInteger(body.index) || body.index < 0) {
+            error(res, 400, "index must be a non-negative integer");
+            return;
+          }
+          if (typeof body.text !== "string") {
+            error(res, 400, "text is required");
+            return;
+          }
+          const queue = agentManager.removeQueuedMessage(agentId, body.kind, body.index, body.text);
+          json(res, 200, queue);
+        } catch (err) {
+          if (err instanceof QueuedMessageGoneError) {
+            error(res, 409, err.message);
+          } else if (err instanceof SyntaxError) {
+            error(res, 400, "Invalid JSON body");
+          } else {
+            error(res, 500, err instanceof Error ? err.message : String(err));
+          }
         }
         return;
       }

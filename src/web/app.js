@@ -3066,7 +3066,7 @@ function renderQueueStrip() {
   // it'll interrupt (steer) or wait (followUp). Colors mirror the
   // send-button accent: blue for steer (interrupt is the active path),
   // muted for followUp (it's deferred).
-  const chip = (text, kind) => {
+  const chip = (text, kind, index) => {
     const color =
       kind === "steering"
         ? "bg-base16-blue/15 text-base16-blue border-base16-blue/30"
@@ -3077,14 +3077,45 @@ function renderQueueStrip() {
       <div class="text-[10px] px-2 py-0.5 rounded border ${color} flex items-baseline gap-1.5 max-w-md" title="${escHtml(text)}">
         <span class="opacity-60">${label}</span>
         <span class="truncate">${escHtml(head)}</span>
+        <button type="button" class="queue-remove shrink-0 self-center -mr-1 px-0.5 leading-none opacity-50 hover:opacity-100 cursor-pointer"
+          data-kind="${kind}" data-index="${index}" title="Remove from queue" aria-label="Remove from queue">×</button>
       </div>`;
   };
   const html =
-    q.steering.map((m) => chip(m, "steering")).join("") +
-    q.followUp.map((m) => chip(m, "followUp")).join("");
+    q.steering.map((m, i) => chip(m, "steering", i)).join("") +
+    q.followUp.map((m, i) => chip(m, "followUp", i)).join("");
   $queueStrip.innerHTML = html;
   $queueStrip.classList.remove("hidden");
 }
+
+/** Drop one queued message before the agent takes it (the × on a queue
+ *  chip). The server answers 409 if the agent got to it first; the
+ *  queue_update that follows either way redraws the strip. */
+$queueStrip.addEventListener("click", async (e) => {
+  const btn = e.target.closest(".queue-remove");
+  if (!btn || !selectedAgentId) return;
+  const agentId = selectedAgentId;
+  const kind = btn.dataset.kind;
+  const index = Number(btn.dataset.index);
+  const text = stateFor(agentId).queue?.[kind]?.[index];
+  if (text === undefined) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/agents/${agentId}/queue/remove`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, index, text }),
+    });
+    if (!res.ok && res.status !== 409) {
+      const data = await res.json().catch(() => ({}));
+      alert(`Failed to remove queued message: ${data.error || res.statusText}`);
+    }
+  } catch (err) {
+    alert(`Failed to remove queued message: ${err}`);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 /** Show / hide / style the send-mode toggle. Visible only while the agent
  *  is actively streaming — if it's idle, sending starts a new turn and
