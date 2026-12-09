@@ -226,7 +226,11 @@ export type WsEnvelope =
   /** How many watches (`pru watch`) each agent is waiting on, keyed by
    *  agent id; agents with none are left out. Sent whole on connect and
    *  whenever a count changes. */
-  | { kind: "agent_watches"; counts: Record<string, number> };
+  | { kind: "agent_watches"; counts: Record<string, number> }
+  /** Content hash of the dashboard files on disk. Sent on connect and
+   *  whenever an update replaces them; a tab whose version differs from
+   *  the one it loaded offers a reload. */
+  | { kind: "ui_version"; version: string };
 
 /** Envelope sent over WebSocket from a client to the server. Kept separate
  *  from WsEnvelope so the server can validate the smaller, narrower union

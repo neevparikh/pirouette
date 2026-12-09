@@ -1132,6 +1132,14 @@
         </div>
       </header>
 
+      <!-- Shown when an update replaced the dashboard files without a server
+           restart (or the server restarted onto a new dashboard): this tab
+           is still running the old code. See showUiUpdate() in app.js. -->
+      <div id="ui-update-banner" role="status" class="hidden flex-none px-3 md:px-6 py-1.5 bg-base16-blue/15 text-base16-700 text-xs flex items-center justify-between gap-2">
+        <span>The dashboard has been updated. Reload to use the new version.</span>
+        <button id="ui-update-reload" class="px-2 py-0.5 rounded bg-base16-blue/30 hover:bg-base16-blue/50 cursor-pointer">reload</button>
+      </div>
+
       <!-- Transcript, plus the extension toast deck overlaying its top
            right. The wrapper is the deck's positioning context, so the
            toasts always start just below the header whatever height it

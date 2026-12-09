@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pirouette self-update worker.
 #
-# Reinstalls pirouette and restarts the systemd service. This is the step
+# Reinstalls pirouette and restarts the systemd service, unless the update
+# changed only the dashboard (see "UI-only updates" below). This is the step
 # that MUST NOT die when the service restarts, so it is designed to run
 # inside its OWN systemd transient unit (its own cgroup), detached from
 # `pirouette.service`. `pru self-update` launches it via `sudo systemd-run`
@@ -55,6 +56,16 @@
 #                             seconds to wait for the new server to answer
 #                             /api/health before rolling back (default: 90;
 #                             0 disables the health check + rollback).
+#   PIROUETTE_UPDATE_RESTART  "auto" (default) skips the restart for UI-only
+#                             updates; "always" restarts regardless.
+#
+# UI-only updates: the server reads the dashboard (dist/web/) from disk on
+# every request, so an update that changes nothing else doesn't need a
+# restart, and skipping it spares every agent's running commands. We
+# fingerprint the install before and after (scripts/pirouette-fingerprint.mjs,
+# copied out first so both runs use the same code) and restart only if the
+# fingerprints differ or either couldn't be taken. Open dashboards notice
+# the new files and offer a reload.
 #
 # Rollback: before installing, we `npm pack` the currently-installed global
 # package into a tarball. If the new build never answers /api/health we
@@ -71,7 +82,10 @@ GIT_REF="${PIROUETTE_UPDATE_GIT_REF:-}"
 SETTLE="${PIROUETTE_UPDATE_SETTLE:-2}"
 HEALTH_PORT="${PIROUETTE_PORT:-7777}"
 HEALTH_TIMEOUT="${PIROUETTE_UPDATE_HEALTH_TIMEOUT:-90}"
+RESTART_MODE="${PIROUETTE_UPDATE_RESTART:-auto}"
 BACKUP_TARBALL=""
+FINGERPRINT_DIR=""
+OLD_FINGERPRINT=""
 
 # Resolve a log destination that survives restarts and that `pru logs`
 # can surface. Prefer the data dir; fall back to $HOME/logs.
@@ -98,9 +112,16 @@ cleanup_backup() {
     BACKUP_TARBALL=""
 }
 
+cleanup_fingerprint() {
+    [ -n "$FINGERPRINT_DIR" ] || return 0
+    rm -rf "$FINGERPRINT_DIR" 2>/dev/null || true
+    FINGERPRINT_DIR=""
+}
+
 fail() {
     log "ERROR: $*"
     cleanup_backup
+    cleanup_fingerprint
     exit 1
 }
 
@@ -269,6 +290,35 @@ rollback() {
     fi
 }
 
+# --- UI-only detection -----------------------------------------------------
+
+# Copy the fingerprint script out of the package (the install is about to
+# replace it) and fingerprint the current install. Leaves OLD_FINGERPRINT
+# empty when that isn't possible, which means "restart".
+fingerprint_current_install() {
+    [ "$RESTART_MODE" = "always" ] && { log "restart forced (PIROUETTE_UPDATE_RESTART=always)"; return 0; }
+    local src dir
+    src="$(dirname "${BASH_SOURCE[0]}")/pirouette-fingerprint.mjs"
+    [ -f "$src" ] || { log "no fingerprint script at $src; will restart"; return 0; }
+    dir="$(installed_package_dir)" || { log "no existing install to fingerprint; will restart"; return 0; }
+    FINGERPRINT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pirouette-fingerprint.XXXXXX")" || return 0
+    cp "$src" "$FINGERPRINT_DIR/fingerprint.mjs" || { cleanup_fingerprint; return 0; }
+    OLD_FINGERPRINT="$(node "$FINGERPRINT_DIR/fingerprint.mjs" "$dir" 2>/dev/null)" || OLD_FINGERPRINT=""
+    if [ -z "$OLD_FINGERPRINT" ]; then
+        log "could not fingerprint $dir; will restart"
+        cleanup_fingerprint
+    fi
+}
+
+# True if the new install differs from the old one only in the dashboard.
+ui_only_update() {
+    [ -n "$OLD_FINGERPRINT" ] || return 1
+    local dir new
+    dir="$(installed_package_dir)" || return 1
+    new="$(node "$FINGERPRINT_DIR/fingerprint.mjs" "$dir" 2>/dev/null)" || return 1
+    [ "$new" = "$OLD_FINGERPRINT" ]
+}
+
 # --- install strategies ----------------------------------------------------
 
 # npm mode: install a published spec. Retried once (transient registry
@@ -353,6 +403,7 @@ snapshot_state_file
 if [ "$HEALTH_TIMEOUT" -gt 0 ] 2>/dev/null; then
     snapshot_current_install
 fi
+fingerprint_current_install
 if [ -n "$GIT_URL" ]; then
     install_from_git
 else
@@ -361,6 +412,18 @@ fi
 
 NEW_VERSION="$(pirouette --version 2>/dev/null || echo unknown)"
 log "installed pirouette version: $NEW_VERSION"
+
+# 2a. UI-only update: the running server already serves the new dashboard
+#     files, so leave it (and every agent) alone. Drop the restart notice
+#     `pru self-update` left, or the next unrelated restart would act on it.
+if ui_only_update; then
+    log "UI-only update: server code and dependencies unchanged; not restarting '$SERVICE_NAME'. Open dashboards will offer a reload. done."
+    [ -n "${PIROUETTE_DATA_DIR:-}" ] && rm -f "$PIROUETTE_DATA_DIR/self-update-notice.json"
+    cleanup_fingerprint
+    cleanup_backup
+    exit 0
+fi
+cleanup_fingerprint
 
 # 2. Restart the service. This tears down the OLD server (which persists
 #    every running agent as 'shutdown' state on graceful exit) and starts

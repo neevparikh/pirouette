@@ -412,6 +412,7 @@ program
     "--force",
     "Install even if the resolved version is the same as, or older than, what's running",
   )
+  .option("--restart", "Restart the service even if the update changed only the dashboard")
   .action(selfUpdate);
 
 program
@@ -422,6 +423,7 @@ program
     "--secrets",
     "Re-push laptop-local auth state (auth.json, AWS caches, ...) without a redeploy",
   )
+  .option("--restart", "Restart the server even if only the dashboard changed")
   .action(sync);
 
 await program.parseAsync();

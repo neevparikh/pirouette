@@ -22,6 +22,11 @@ follow [SemVer](https://semver.org).
   instead of backgrounding it and polling. `[defaults.bash_wait]
   max_foreground_seconds` (or `PIROUETTE_BASH_MAX_WAIT_SECONDS`) changes
   the limit; 0 turns the check off.
+- **Dashboard-only updates no longer restart the server.** `pru self-update`
+  and `pru sync` compare the install before and after; when only `dist/web/`
+  changed they leave the server and every agent running. Open dashboards
+  show a reload banner, and reload by themselves while in the background
+  with nothing typed. `--restart` restarts anyway.
 - **Queued messages can be cancelled.** Each chip in the queue above the
   message box has a × that takes that message out of the queue before the
   agent reads it. If the agent has already taken it, nothing changes.

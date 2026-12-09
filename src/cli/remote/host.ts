@@ -12,7 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -407,18 +407,20 @@ export class Host {
 
   // ---- sync -------------------------------------------------------------
 
-  async syncFromNpm(): Promise<void> {
+  async syncFromNpm(opts: { forceRestart?: boolean } = {}): Promise<void> {
     const c = this.cfg;
+    const before = opts.forceRestart ? null : await this.fingerprintRemoteInstall();
     console.log(`upgrading ${c.npm_package} on ${c.ssh_alias}...`);
     await runSsh(
       `bash -lc 'set -o pipefail; npm install -g ${c.npm_package} 2>&1 | tail -3'`,
       { target: this.target() },
     );
-    await this.restartServer();
-    console.log("  done. pirouette server restarted.");
+    if (await this.restartUnlessUiOnly(before)) {
+      console.log("  done. pirouette server restarted.");
+    }
   }
 
-  async syncFromLocalBuild(): Promise<void> {
+  async syncFromLocalBuild(opts: { forceRestart?: boolean } = {}): Promise<void> {
     const c = this.cfg;
     const repoRoot = findPackageRoot();
     console.log("building package...");
@@ -435,19 +437,57 @@ export class Host {
     await runSsh(`mkdir -p ${shellQuote(remoteDir)}`, { target: this.target() });
     await runScp(onDisk, remotePath, { target: this.target() });
 
+    const before = opts.forceRestart ? null : await this.fingerprintRemoteInstall();
+
     console.log("installing on remote...");
     await runSsh(
       `bash -lc 'set -o pipefail; npm install -g ${shellQuote(remotePath)} 2>&1 | tail -3'`,
       { target: this.target() },
     );
 
-    console.log("restarting server...");
-    await this.restartServer();
+    const restarted = await this.restartUnlessUiOnly(before);
 
     rmSync(path.dirname(onDisk), { recursive: true, force: true });
 
     console.log("  sync complete.");
-    console.log("  pru logs     # verify it came back up");
+    if (restarted) console.log("  pru logs     # verify it came back up");
+  }
+
+  /** Fingerprint the host's install (see scripts/pirouette-fingerprint.mjs),
+   *  using this side's copy of the script so the before and after runs use
+   *  the same code. Null if it can't, which means "restart". */
+  private async fingerprintRemoteInstall(): Promise<string | null> {
+    const c = this.cfg;
+    const remoteScript = `${remoteTarballsDir(c.persistent_root)}/pirouette-fingerprint.mjs`;
+    try {
+      if (!this.fingerprintUploaded) {
+        await runSsh(`mkdir -p ${shellQuote(path.dirname(remoteScript))}`, { target: this.target() });
+        await runScp(fingerprintScriptPath(), remoteScript, { target: this.target() });
+        this.fingerprintUploaded = true;
+      }
+      const inner = `node ${shellQuote(remoteScript)} "$(npm root -g)/"${shellQuote(localPackageName())}`;
+      const { stdout } = await runSsh(`bash -lc ${shellQuote(inner)}`, { target: this.target() });
+      return stdout.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private fingerprintUploaded = false;
+
+  /** Restart the server unless the install changed only the dashboard
+   *  since the `before` fingerprint. Returns whether it restarted. */
+  private async restartUnlessUiOnly(before: string | null): Promise<boolean> {
+    if (before !== null && (await this.fingerprintRemoteInstall()) === before) {
+      console.log(
+        "  only the dashboard changed: server left running, agents untouched.\n" +
+          "  Open dashboards will offer a reload. (pru sync --restart to restart anyway)",
+      );
+      return false;
+    }
+    console.log("restarting server...");
+    await this.restartServer();
+    return true;
   }
 
   // ---- helpers ----------------------------------------------------------
@@ -569,6 +609,17 @@ export function packTarball(dir: string): string {
     rmSync(dest, { recursive: true, force: true });
     throw err;
   }
+}
+
+function fingerprintScriptPath(): string {
+  return path.join(findPackageRoot(), "scripts", "pirouette-fingerprint.mjs");
+}
+
+function localPackageName(): string {
+  const pkg = JSON.parse(readFileSync(path.join(findPackageRoot(), "package.json"), "utf8")) as {
+    name: string;
+  };
+  return pkg.name;
 }
 
 function findPackageRoot(): string {

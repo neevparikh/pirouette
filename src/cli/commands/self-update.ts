@@ -30,6 +30,11 @@
  *  that is accepted and expected; the agents are told about it and pick
  *  up from there.
  *
+ *  Unless --restart is given, the worker skips the restart when the update
+ *  changed only the dashboard (dist/web/), which the server reads from disk
+ *  on every request; see scripts/pirouette-fingerprint.mjs. Agents and
+ *  their commands carry on, and open dashboards offer a reload.
+ *
  *  This command additionally drops a "restart notice" (see
  *  src/server/restart-notice.ts) naming the agent that invoked it, so the
  *  new server can wake that agent too. Without it, the *initiating* agent
@@ -96,6 +101,8 @@ export interface SelfUpdateOptions {
   /** Skip the "don't move backwards" guard: install the resolved version
    *  even if it is older than, or identical to, what's running. */
   force?: boolean;
+  /** Restart the service even if the update changed only the dashboard. */
+  restart?: boolean;
 }
 
 const DEFAULT_PACKAGE = "@neevparikh/pirouette";
@@ -516,6 +523,7 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<void> {
     ...planEnv(plan),
     PIROUETTE_SERVICE_NAME: service,
     PIROUETTE_UPDATE_SETTLE: settle,
+    PIROUETTE_UPDATE_RESTART: opts.restart ? "always" : "auto",
     ...(dataDir ? { PIROUETTE_DATA_DIR: dataDir } : {}),
   };
 
@@ -622,9 +630,13 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<void> {
 
   console.log(
     `[self-update] update kicked off in a detached systemd unit ('${unit}').\n` +
-      `  It will ${describePlan(plan)}, restart '${service}', and this server\n` +
-      `  will resume all running agents on boot. This command's process may\n` +
+      `  It will ${describePlan(plan)} and restart '${service}', after which\n` +
+      `  the server resumes all running agents. This command's process may\n` +
       `  be torn down by the restart — that's expected and safe.\n` +
+      (opts.restart
+        ? ""
+        : `  If only the dashboard changed it skips the restart; agents keep\n` +
+          `  running and open dashboards offer a reload.\n`) +
       `  Follow progress:  journalctl -u ${unit} -f\n` +
       `             or:  pru logs   (after the restart)`,
   );

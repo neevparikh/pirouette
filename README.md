@@ -856,6 +856,14 @@ your host (normal when it was installed from git), use `--from-git`. A target
 that resolves to the version you're already on is a no-op — it prints and
 exits rather than restarting every agent for nothing.
 
+**Dashboard-only updates don't restart.** The server reads the dashboard
+(`dist/web/`) from disk on every request. Both `pru self-update` and `pru sync`
+fingerprint the install before and after (server code, `package.json` apart
+from its version, and every dependency's version). If nothing but the dashboard
+changed they leave the server running, so agents and their commands carry on.
+Open dashboards show a reload banner and reload by themselves while in the
+background with nothing typed. Pass `--restart` to restart anyway.
+
 Every update also snapshots the agent state file to
 `state/pirouette-state.json.pre-update-<version>-<ts>` before installing,
 keeping the last 10 (`PIROUETTE_UPDATE_STATE_BACKUPS`, `0` disables).
