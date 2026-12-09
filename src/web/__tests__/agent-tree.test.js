@@ -43,6 +43,16 @@ describe("buildAgentForest", () => {
     ]);
   });
 
+  it("keeps a live agent out from under an archived one", () => {
+    const forest = buildAgentForest([
+      agent("old", { archived: true }),
+      agent("old-2", { parentAgentId: "old" }),
+      agent("old-helper", { launchedBy: "old", archived: true }),
+    ]);
+    expect(forest.map((n) => n.agent.id)).toEqual(["old", "old-2"]);
+    expect(forest[0].children.map((n) => n.agent.id)).toEqual(["old-helper"]);
+  });
+
   it("keeps every agent reachable if parents form a cycle", () => {
     const rows = flatten(
       [agent("x", { launchedBy: "y" }), agent("y", { launchedBy: "x" }), agent("self", { launchedBy: "self" })],
@@ -65,6 +75,7 @@ describe("flattenTree", () => {
     const rows = flatten(swarm, ["captain"]);
     expect(names(rows)).toEqual(["captain", "  crew-a", "  crew-b", "loner"]);
     expect(rows[0].hidden).toEqual([]);
+    expect(rows.map((r) => r.parent?.id ?? null)).toEqual([null, "captain", "captain", null]);
     expect(rows[1].hidden.map((a) => a.id)).toEqual(["helper"]);
     expect(names(flatten(swarm, ["captain", "crew-a"]))).toEqual([
       "captain",

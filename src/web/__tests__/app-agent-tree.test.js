@@ -94,6 +94,8 @@ describe("agent trees in the chat list", () => {
     toggle("crew").click();
     expect(shown()).toEqual(["captain", "crew", "helper", "loner"]);
     expect(row("helper").dataset.agentDepth).toBe("2");
+    // Its project is named on `crew`, where the tree leaves scratchpad.
+    expect(row("helper").textContent).not.toContain("repo");
     expect(JSON.parse(localStorage.getItem("pirouette-expanded-agents")).sort()).toEqual(["captain", "crew"]);
   });
 

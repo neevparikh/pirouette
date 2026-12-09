@@ -9,13 +9,17 @@ export function treeParentId(agent) {
 
 /** Arrange `agents` (the ones the sidebar is showing) into trees. A node is
  *  `{ agent, children }`; siblings are sorted by name. An agent whose parent
- *  isn't in `agents` (archived and hidden, or deleted) is a root. */
+ *  isn't in `agents` (archived and hidden, or deleted) is a root, and so is
+ *  a live agent whose parent is archived. */
 export function buildAgentForest(agents) {
   const nodes = new Map(agents.map((a) => [a.id, { agent: a, children: [] }]));
   const roots = [];
   for (const node of nodes.values()) {
     const parent = nodes.get(treeParentId(node.agent));
-    if (parent && parent !== node) parent.children.push(node);
+    // A live chat is never tucked under an archived one, where showing
+    // archived chats would hide it inside a closed tree.
+    const tuckedAway = parent?.agent.archived && !node.agent.archived;
+    if (parent && parent !== node && !tuckedAway) parent.children.push(node);
     else roots.push(node);
   }
   // Parents are only ever set to an agent that already exists, so a cycle
@@ -48,20 +52,22 @@ export function descendants(node) {
 
 /** The rows to draw for one tree, top to bottom. Children of a node whose id
  *  isn't in `expanded` are left out; that node's row carries them in
- *  `hidden` instead, so it can summarize what it is hiding. */
+ *  `hidden` instead, so it can summarize what it is hiding. `parent` is the
+ *  agent a row sits under, or null for the tree's root. */
 export function flattenTree(root, expanded) {
   const rows = [];
-  const walk = (node, depth) => {
+  const walk = (node, depth, parent = null) => {
     const hasChildren = node.children.length > 0;
     const open = hasChildren && expanded.has(node.agent.id);
     rows.push({
       agent: node.agent,
       depth,
+      parent,
       hasChildren,
       open,
       hidden: hasChildren && !open ? descendants(node) : [],
     });
-    if (open) for (const child of node.children) walk(child, depth + 1);
+    if (open) for (const child of node.children) walk(child, depth + 1, node.agent);
   };
   walk(root, 0);
   return rows;

@@ -678,8 +678,9 @@ red if one has failed), and the ▸ beside it opens one level. Opening a chat
 some other way (a link, a question it asks you) opens the trees above it.
 A launched agent stays under its launcher even when it works in a different
 project, with that project's name beside it. Archiving a launcher moves its
-agents up to the top level; a handoff gives them, and the outgoing agent's
-place in the tree, to the successor. Agents launched before this was
+live agents up to the top level, where they stay even with archived chats
+showing; a handoff gives them, and the outgoing agent's place in the tree,
+to the successor. Agents launched before this was
 recorded stay at the top level.
 
 ### Blocked turns: rolling back

@@ -2211,7 +2211,9 @@ function isActiveState(state) {
  *  don't lose discoverability. Forks just stack inline like any other
  *  agent -- the visual indent tree only made sense in a vertical list. */
 function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
-  const { depth = 0, hasChildren = false, open = false, hidden = [] } = row;
+  const { depth = 0, parent = null, hasChildren = false, open = false, hidden = [] } = row;
+  // Name the chat's project only where it changes going down the tree.
+  const projectAbove = parent ? parent.projectName : sectionProject;
   // Waiting on a watch: a hollow blue ring instead of the filled "your
   // turn" / idle dot, so chats that will wake themselves up read
   // differently from ones that won't move until you say something.
@@ -2326,7 +2328,7 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
         <span class="w-2 h-2 rounded-full flex-none ${dot}"${watching ? ' data-watching="1"' : ""}></span>
         ${a.parentAgentId ? '<span class="text-base16-500 text-xs flex-none">↳</span>' : ""}
         <span class="truncate">${escHtml(a.name)}</span>
-        ${a.projectName !== sectionProject ? `<span class="text-base16-500 text-[10px] flex-none" title="in project ${escHtml(a.projectName)}">${escHtml(a.projectName)}</span>` : ""}
+        ${a.projectName !== projectAbove ? `<span class="text-base16-500 text-[10px] flex-none" title="in project ${escHtml(a.projectName)}">${escHtml(a.projectName)}</span>` : ""}
         ${hidden.length > 0 ? `<span class="${hiddenColor}${hiddenWorking > 0 ? " pulse-dot" : ""} text-[10px] flex-none tabular-nums" data-agent-hidden="${a.id}">+${hidden.length}</span>` : ""}
         ${!needsAnswer && hiddenNeedsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
         ${needsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
