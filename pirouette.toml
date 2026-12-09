@@ -97,9 +97,18 @@ keep_recent_tokens = 0
 # 0 restores pi's unbounded behaviour.
 default_seconds = 30
 # Ceiling on an explicit `timeout` the model asks for. Work that genuinely
-# takes longer belongs in the background (`setsid ... &` plus polling), which
-# is what the cap pushes agents towards. 0 = uncapped.
+# takes longer belongs in the background (`pru watch cmd '...'`), which is
+# what the cap pushes agents towards. 0 = uncapped.
 max_seconds = 600
+
+[defaults.bash_wait]
+# Refuse a `bash` command whose foreground part would wait this many seconds
+# or more: `sleep` adding up to it, `sleep` in a polling loop, `tail -f`,
+# `gh pr checks --watch` and the like. An agent in a waiting tool call shows
+# nothing; it should set a `pru watch` and end its turn instead. Sleeps in
+# backgrounded commands (`setsid ... &`) and in `pru watch` don't count.
+# 0 turns the check off.
+max_foreground_seconds = 5
 
 [defaults.bash_background]
 # A message sent to an agent mid-turn is only delivered once its tool calls

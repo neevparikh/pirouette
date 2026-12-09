@@ -9,6 +9,19 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Agents can't sit and wait in a tool call.** A `bash` command whose
+  foreground part would wait 5 seconds or more (`sleep 30; tail log`, a
+  loop that sleeps between checks, `tail -f`, `gh pr checks --watch`,
+  `gh run watch`) is refused before it runs, with a message pointing the
+  agent at `pru watch` and at ending its turn. Until now an agent waiting
+  on a job showed nothing for as long as the wait lasted. Sleeps that
+  aren't the agent waiting still run: short pauses, backgrounded commands
+  (`setsid ... &`), `pru watch` commands, heredocs. The system prompt says
+  so up front, and the bash-deadline advice and the watch and
+  agent-messaging skills now say to hand long work to `pru watch cmd`
+  instead of backgrounding it and polling. `[defaults.bash_wait]
+  max_foreground_seconds` (or `PIROUETTE_BASH_MAX_WAIT_SECONDS`) changes
+  the limit; 0 turns the check off.
 - **Queued messages can be cancelled.** Each chip in the queue above the
   message box has a × that takes that message out of the queue before the
   agent reads it. If the agent has already taken it, nothing changes.

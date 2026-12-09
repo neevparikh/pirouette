@@ -44,6 +44,13 @@ import {
   type BashTimeoutPolicy,
 } from "./bash-timeout.js";
 import {
+  bashWaitGuidance,
+  createBashWaitGuardExtension,
+  isBashWaitGuardEnabled,
+  resolveBashWaitPolicy,
+  type BashWaitPolicy,
+} from "./bash-wait-guard.js";
+import {
   applyCompactionSettings,
   compactionSettingsFor,
   resolveCompactionPolicy,
@@ -387,6 +394,9 @@ export class AgentManager {
   /** `[defaults.bash_background]` + env, resolved once. */
   private bashBackgroundPolicy: BashBackgroundPolicy | null = null;
 
+  /** `[defaults.bash_wait]` + env, resolved once. */
+  private bashWaitPolicy: BashWaitPolicy | null = null;
+
   private bashJobAdopter: ((agentId: string, job: BashJob) => AdoptedJob) | null = null;
 
   /** Every agent's in-flight bash tool calls, so they can be detached. */
@@ -473,13 +483,25 @@ export class AgentManager {
           // forever when the model omits `timeout`, which it nearly always
           // does — one `find /` and the agent is wedged in a tool call with
           // nothing to show for it until a human interrupts.
-          extensionFactories: isInertBashTimeoutPolicy(this.getBashTimeoutPolicy())
-            ? []
-            : [
-                createBashTimeoutExtension(this.getBashTimeoutPolicy(), (msg) =>
-                  console.log(`[agent-manager] ${msg}`),
-                ),
-              ],
+          // And refuse bash calls that would sit and wait (`sleep 30`, a
+          // polling loop): a watch or the end of the turn does that job, and
+          // an agent in a waiting tool call shows nothing for it.
+          extensionFactories: [
+            ...(isInertBashTimeoutPolicy(this.getBashTimeoutPolicy())
+              ? []
+              : [
+                  createBashTimeoutExtension(this.getBashTimeoutPolicy(), (msg) =>
+                    console.log(`[agent-manager] ${msg}`),
+                  ),
+                ]),
+            ...(isBashWaitGuardEnabled(this.getBashWaitPolicy())
+              ? [
+                  createBashWaitGuardExtension(this.getBashWaitPolicy(), (msg) =>
+                    console.log(`[agent-manager] ${msg}`),
+                  ),
+                ]
+              : []),
+          ],
           // Skills that ship with pirouette itself (skills/<name>/SKILL.md
           // in the package). They document pirouette-specific workflows
           // — handing off to a fresh agent, for one — that an agent can't
@@ -3084,10 +3106,16 @@ export class AgentManager {
       getAppendSystemPrompt: () => {
         const base = resourceLoader.getAppendSystemPrompt();
         const guidance = bashTimeoutGuidance(this.getBashTimeoutPolicy());
+        const waiting = bashWaitGuidance(this.getBashWaitPolicy());
         const background = bashTool
           ? bashBackgroundGuidance(this.getBashBackgroundPolicy())
           : null;
-        return [...base, ...(guidance ? [guidance] : []), ...(background ? [background] : [])];
+        return [
+          ...base,
+          ...(guidance ? [guidance] : []),
+          ...(waiting ? [waiting] : []),
+          ...(background ? [background] : []),
+        ];
       },
       // Sources are the on-disk provenance of the append-prompts above; our
       // synthetic bash-timeout guidance has no file, so it contributes none.
@@ -3208,6 +3236,26 @@ export class AgentManager {
    *  (`pru bg`, the dashboard). */
   backgroundBashCommands(id: string, reason = "the user asked for it"): DetachResult {
     return this.bashJobs.detach(id, { reason });
+  }
+
+  private getBashWaitPolicy(): BashWaitPolicy {
+    if (!this.bashWaitPolicy) {
+      let configured;
+      try {
+        configured = getConfig().defaults?.bash_wait;
+      } catch (err) {
+        console.error(`[agent-manager] could not read bash_wait config: ${err}`);
+      }
+      const { policy, warnings } = resolveBashWaitPolicy(configured);
+      for (const w of warnings) console.warn(`[agent-manager] bash wait config: ${w}`);
+      console.log(
+        isBashWaitGuardEnabled(policy)
+          ? `[agent-manager] bash commands that wait ${policy.maxForegroundSeconds}s or more in the foreground are refused`
+          : `[agent-manager] bash wait guard off`,
+      );
+      this.bashWaitPolicy = policy;
+    }
+    return this.bashWaitPolicy;
   }
 
   private getBashTimeoutPolicy(): BashTimeoutPolicy {

@@ -10,8 +10,8 @@
  *  So pirouette gives every bash call a default deadline (30s) and caps how
  *  long an explicit `timeout` may ask for (600s). The work an agent
  *  legitimately needs minutes for — builds, test suites, data pulls — should
- *  be *backgrounded* and polled instead of blocking a tool call, which is
- *  both faster for the agent (it can do other things) and survives
+ *  be handed to a watch (`pru watch cmd`) instead of blocking a tool call,
+ *  which is both faster for the agent (it can do other things) and survives
  *  interruption. The system prompt says so up front, and the message on a
  *  timed-out call says so again at the moment it matters.
  *
@@ -174,10 +174,11 @@ export function bashTimeoutRecoveryHint(policy: BashTimeoutPolicy, seconds?: num
     `[pirouette] Killed at the ${deadline}s${which} bash timeout. Re-running it unchanged will fail the same way. Pick one:`,
     "  1. Narrow it — search a directory rather than `/`, use `rg --files -g '<glob>'`",
     "     instead of `find`, add `-maxdepth`, or filter earlier in the pipeline.",
-    "  2. Background it and poll, which is what long work wants anyway:",
-    "       setsid bash -c '<command>' > /tmp/<name>.log 2>&1 & echo started",
-    "       # in a later tool call: tail -n 40 /tmp/<name>.log",
-    `  3. If you really do need to sit and wait, re-run with ${cap}.`,
+    "  2. Hand it to a watch, which is what long work wants anyway. It runs in the background",
+    "     and you get a message with its exit code and output when it exits:",
+    "       pru watch cmd '<command>' --note '<what to do with the result>'",
+    "     Then do other work, or end your turn with a one-line status if there is none.",
+    `  3. If its result decides your very next step and it needs only a little longer, re-run with ${cap}.`,
   ].join("\n");
 }
 
@@ -204,21 +205,21 @@ export function bashTimeoutGuidance(policy: BashTimeoutPolicy): string | null {
     "- Keep commands cheap to run. Scope searches to a directory, prefer `rg --files -g" +
       " '<glob>'` over `find`, and add `-maxdepth`. Walking the whole filesystem will be killed" +
       " long before it finishes.",
-    "- Anything that legitimately takes minutes — builds, test suites, installs, data pulls," +
-      " `--watch` commands — belongs in the background, not in a blocking tool call:",
+    "- Anything that legitimately takes minutes — builds, test suites, installs, data pulls —" +
+      " belongs in the background, not in a blocking tool call. Hand it to a watch, which runs it" +
+      " in the background and messages you with its exit code and output when it exits:",
     "",
-    "    setsid bash -c 'make build' > /tmp/build.log 2>&1 & echo started",
-    "    # later, in another tool call:",
-    "    tail -n 40 /tmp/build.log",
+    "    pru watch cmd 'make build' --note 'if it passes, run the e2e tests'",
     "",
-    "  `setsid` detaches it, so it survives both the timeout and an interrupted tool call, and" +
-      " you stay free to do other work while it runs.",
+    "  Then do other work, or end your turn with a one-line status if there is none. For a" +
+      " process you don't need to hear back from (a server, a long-running helper), start it" +
+      " with `setsid ... > /tmp/<name>.log 2>&1 &` instead.",
   );
 
   if (policy.maxSeconds > 0) {
     lines.push(
-      `- Pass \`timeout\` explicitly (up to ${policy.maxSeconds}s) when waiting really is the` +
-        " simplest thing, e.g. a test suite you have nothing else to do without.",
+      `- Pass \`timeout\` explicitly (up to ${policy.maxSeconds}s) for a command that takes a while` +
+        " doing work whose result decides your next step, e.g. a test suite you are about to act on.",
     );
   }
 

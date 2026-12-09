@@ -261,6 +261,7 @@ your override file in `$EDITOR`.
 | `defaults.compaction.keep_recent_tokens` | defaults | Tokens kept verbatim after a compaction (0 = a quarter of the threshold) |
 | `defaults.bash_timeout.default_seconds` | defaults | Deadline on an agent `bash` call that doesn't ask for one (default 30, 0 = unbounded) |
 | `defaults.bash_timeout.max_seconds` | defaults | Cap on an explicit `timeout` (default 600, 0 = uncapped) |
+| `defaults.bash_wait.max_foreground_seconds` | defaults | Refuse an agent `bash` command that would wait this long or longer in the foreground (default 5, 0 = off) |
 | `defaults.bash_background.auto_on_message` | defaults | Move an agent's running `bash` commands to the background when you message it (default true) |
 | `defaults.bash_background.grace_seconds` | defaults | Only for commands that have run at least this long (default 5) |
 | `defaults.host_commands` | defaults | Array of tables (`name`, `command`, optional `description`, `timeout_seconds`): shell commands the dashboard's **host** button can run on the host. See [Running a login from the dashboard](#running-a-login-from-the-dashboard) |
@@ -723,18 +724,43 @@ That lives in the *host's* `~/.pirouette/config.toml`, or as
 `PIROUETTE_BASH_TIMEOUT_SECONDS` / `PIROUETTE_BASH_MAX_TIMEOUT_SECONDS` in
 the server's environment. The agent is told about the rule in its system
 prompt, and a killed command comes back with the partial output plus the
-three ways out: narrow the command, background it and poll, or re-run with
-an explicit `timeout`. The point of the cap is to make backgrounding the
-normal shape for long work:
+three ways out: narrow the command, hand it to a watch, or re-run with an
+explicit `timeout`. The point of the cap is to make a watch the normal
+shape for long work:
 
 ```bash
-setsid bash -c 'make build' > /tmp/build.log 2>&1 & echo started
-tail -n 40 /tmp/build.log   # in a later tool call
+pru watch cmd 'make build' --note 'if it passes, run the e2e tests'
 ```
 
-`setsid` detaches the job, so it survives both the deadline and an
-interrupted tool call. `!`-prefixed commands you run yourself from the
-dashboard are never timed out.
+The watch runs the command in the background and messages the agent with
+the exit code and the end of the output when it exits. `!`-prefixed
+commands you run yourself from the dashboard are never timed out.
+
+### Commands that sit and wait
+
+An agent waiting on something (a job, CI, a helper it briefed) tends to do
+it in a tool call: `sleep 30; tail build.log`, a loop that checks every
+30 seconds, `gh pr checks --watch`. Until the call returns, the chat shows
+nothing. So pirouette reads each `bash` command before it runs and refuses
+it when the part that runs in the foreground would wait 5 seconds or
+more: `sleep`s that add up to that, a `sleep` in a loop, or a command that
+follows output (`tail -f`, `watch`, `gh pr checks --watch`, `gh run
+watch`, `gh event listen`, `kubectl -w`, `read -t`). It looks inside `bash -c '...'`,
+`ssh host '...'` and `python -c` too. The agent gets a message instead of
+output, pointing it at `pru watch` and at ending its turn.
+
+A short pause (`kill ...; sleep 2; ./start`) is fine, and so is a `sleep`
+that isn't the agent waiting: in a backgrounded command (`setsid ... &`),
+in a quoted argument another program runs (`pru watch until '...'`,
+`docker run img sleep infinity`), or in a heredoc. A command the check
+can't parse runs as usual.
+
+```toml
+[defaults.bash_wait]
+max_foreground_seconds = 5  # 0 turns the check off
+```
+
+Or `PIROUETTE_BASH_MAX_WAIT_SECONDS` in the server's environment.
 
 ### Messaging an agent that's running a command
 
