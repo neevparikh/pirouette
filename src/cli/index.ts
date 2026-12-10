@@ -114,7 +114,10 @@ program
     "Model as <provider>/<id>, from a provider this host is logged into " +
       "(omit to use the host's default model)",
   )
-  .option("-t, --thinking <level>", "Thinking level (off, minimal, low, medium, high)", "off")
+  .option(
+    "-t, --thinking <level>",
+    "Thinking level (off, minimal, low, medium, high; omit to use the host's default)",
+  )
   .option(
     "--message <text>",
     "First message for the new agent, delivered in the same call (saves a separate pru send)",

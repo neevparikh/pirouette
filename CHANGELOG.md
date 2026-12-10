@@ -200,6 +200,11 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **`pru launch` uses the host's default thinking level.** It passed
+  `--thinking off` unless told otherwise, so agents launched from the CLI
+  (including by other agents) ran with thinking off whatever
+  `PIROUETTE_DEFAULT_THINKING_LEVEL` said. Leaving out `--thinking` now
+  leaves the choice to the server.
 - **The watch skill warns about `until '! pgrep -f ...'`.** That check
   never fires, because pgrep matches the watch's own `bash -c` shell,
   whose command line holds the same pattern; agents using it to wait for
