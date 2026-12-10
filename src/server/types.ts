@@ -320,6 +320,10 @@ export interface CreateAgentRequest {
   /** Agent (id or name) whose shell is creating this one. `pru launch`
    *  fills it in; an unknown or ambiguous ref is ignored. */
   launchedBy?: string;
+  /** First message, delivered as soon as the session is up. Sent as the
+   *  launching agent when `launchedBy` names one, else as the user. The
+   *  response comes back once the agent has it (its turn has started). */
+  message?: string;
 }
 
 /** Request body for POST /api/projects. */

@@ -178,9 +178,10 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   // Wire agent events → WebSocket broadcast
   agentManager.onEvent((agentId, event) => {
     const envelope: WsEnvelope = { kind: "agent_event", agentId, event };
-    console.log(
-      `[ws] broadcast event: ${event.type}${event.updateType ? `:${event.updateType}` : ""} for ${agentId} → ${wsClients.size} client(s)`,
-    );
+    // Streaming deltas aren't logged: see handleAgentEvent.
+    if (event.type !== "message_update") {
+      console.log(`[ws] broadcast event: ${event.type} for ${agentId} → ${wsClients.size} client(s)`);
+    }
     broadcast(envelope);
   });
 
@@ -483,16 +484,46 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
           typeof body.launchedBy === "string" && body.launchedBy
             ? agentManager.resolveAgentRef(body.launchedBy)
             : null;
+        if (body.message !== undefined && (typeof body.message !== "string" || !body.message.trim())) {
+          error(res, 400, "message must be a non-empty string");
+          return;
+        }
+        const sender = launcher && !("ambiguous" in launcher) ? launcher : null;
         const config = await agentManager.createAgent({
           name,
           nameFromMessage: autoNameFrom,
           projectName,
           model: body.model,
           thinkingLevel: body.thinkingLevel,
-          launchedBy: launcher && !("ambiguous" in launcher) ? launcher.id : null,
+          launchedBy: sender?.id ?? null,
         });
         broadcast({ kind: "agent_created", agent: config });
-        json(res, 201, config);
+        if (!body.message) {
+          json(res, 201, config);
+          return;
+        }
+        // Brief it in the same request, saving the launcher a second call
+        // (for an agent, a whole model turn). Reply once the brief is
+        // delivered; the turn it starts runs on without us.
+        let briefError: string | undefined;
+        try {
+          const { turn } = await agentManager.dispatchMessage(config.id, body.message, {
+            ...(sender ? { from: { id: sender.id, name: sender.name } } : {}),
+          });
+          turn.catch((err) => {
+            console.error(`[server] first message to ${config.id} failed: ${err}`);
+            broadcast({
+              kind: "error",
+              message: `Failed to send message to agent ${config.id}: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          });
+        } catch (err) {
+          briefError = err instanceof Error ? err.message : String(err);
+        }
+        json(res, 201, {
+          ...(agentManager.getAgent(config.id) ?? config),
+          ...(briefError ? { briefError } : { briefed: true }),
+        });
       } catch (err) {
         error(res, 400, err instanceof Error ? err.message : String(err));
       }

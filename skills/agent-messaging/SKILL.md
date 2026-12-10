@@ -34,9 +34,14 @@ leave it off.
 ## Delegating to a helper
 
 ```bash
-pru launch <name> --project <project>      # prints the new agent's id
-pru send <id> --message-file /tmp/brief.md # or: pru send <id> "<short brief>"
+pru launch <name> --project <project> --message-file /tmp/brief.md
+# or, for a short brief: pru launch <name> --project <project> --message "<brief>"
 ```
+
+One call creates the agent and delivers the brief, signed by you like a
+`pru send`; it prints the new agent's id. Don't split it into `pru launch`
+then `pru send`: that's an extra tool call, and an extra model turn, for
+nothing.
 
 - **Don't pass `--model` unless you know the provider.** A host is usually
   logged into one provider, and a model on any other one gives a child that
@@ -53,9 +58,11 @@ pru send <id> --message-file /tmp/brief.md # or: pru send <id> "<short brief>"
 
 ## Confirm it actually started
 
-"✓ message sent" means the server accepted the message, not that the agent
-began work. Don't sleep to find out. Carry on with your own work and run
-`pru list` when you next stop, or set a timer and end your turn:
+`pru launch --message` prints "message delivered; its first turn has
+started" once the helper has the brief, and fails if it couldn't take it.
+That doesn't prove the turn got anywhere, so don't sleep to find out. Carry
+on with your own work and run `pru list` when you next stop, or set a
+timer and end your turn:
 
 ```bash
 pru watch timer 2m --note "confirm helper <id> started: out of idle, non-zero cost"

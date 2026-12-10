@@ -9,6 +9,12 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **`pru launch --message` / `--message-file`.** Creates the agent and
+  delivers its first message in one call, signed by the launching agent
+  like a `pru send`. It returns once the new agent's first turn has
+  started. An agent delegating work no longer spends a second tool call
+  (and a model turn) on the `pru send`; the agent-messaging and captain
+  skills now launch this way.
 - **New chats open instantly.** Sending `@name …` or `@ …` for a chat
   that doesn't exist yet no longer locks the message box while the server
   names the chat, adds its worktree and starts its session. The chat shows
@@ -154,6 +160,10 @@ follow [SemVer](https://semver.org).
 
 ### Changed
 
+- **The server log no longer gets a line per streamed token.** Every
+  `message_update` event was logged twice (received, broadcast), which was
+  ~95% of the log's lines and a synchronous write on the server's event
+  loop for each token. Other events are still logged.
 - **Queued messages reach the agent together.** Several steering (or
   follow-up) messages sent during one turn are all delivered at the
   agent's next chance, instead of one per step.
@@ -190,6 +200,11 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **`pru launch` uses the host's default thinking level.** It passed
+  `--thinking off` unless told otherwise, so agents launched from the CLI
+  (including by other agents) ran with thinking off whatever
+  `PIROUETTE_DEFAULT_THINKING_LEVEL` said. Leaving out `--thinking` now
+  leaves the choice to the server.
 - **The watch skill warns about `until '! pgrep -f ...'`.** That check
   never fires, because pgrep matches the watch's own `bash -c` shell,
   whose command line holds the same pattern; agents using it to wait for
