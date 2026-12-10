@@ -9,6 +9,14 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **New chats open instantly.** Sending `@name …` or `@ …` for a chat
+  that doesn't exist yet no longer locks the message box while the server
+  names the chat, adds its worktree and starts its session. The chat shows
+  up in the sidebar and opens at once, with the message drawn as sent;
+  it's swapped for the real chat and the message delivered when the server
+  is done. Messages typed into it meanwhile wait for it too. If creation
+  fails, the chat disappears and the text and attachments go back in the
+  message box.
 - **Messages to other agents read as messages.** A bash call that
   only runs `pru send` (optionally behind `cd`/`export`, piped through
   `tail`, reading a brief from `--message-file` or a `cat > FILE <<EOF`

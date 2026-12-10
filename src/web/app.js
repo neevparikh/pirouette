@@ -1450,7 +1450,7 @@ let modelList = [];
 let modelPickerCurrent = "";
 
 async function fetchModels() {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   try {
     const res = await fetch(`/api/agents/${selectedAgentId}/models`);
     if (!res.ok) return;
@@ -1499,7 +1499,7 @@ function renderModelList(filter = "") {
 }
 
 function openModelPicker() {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   $modelPicker.classList.remove("hidden");
   $modelSearch.value = "";
   renderModelList();
@@ -1591,7 +1591,7 @@ function renderThinkingList() {
 }
 
 function openThinkingPicker() {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   $thinkingPicker.classList.remove("hidden");
   renderThinkingList();
 }
@@ -1820,7 +1820,8 @@ function resyncAfterReconnect() {
 function handleWsMessage(envelope) {
   switch (envelope.kind) {
     case "agents_list":
-      agents = envelope.agents;
+      // Keep chats still being created: the server doesn't know them yet.
+      agents = [...envelope.agents, ...agents.filter((a) => a.pending)];
       renderAgentList();
       if (resyncOnAgentsList) {
         resyncOnAgentsList = false;
@@ -2408,7 +2409,7 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
       >
         <span class="w-2 h-2 rounded-full flex-none ${dot}"${watching ? ' data-watching="1"' : ""}></span>
         ${a.parentAgentId ? '<span class="text-base16-500 text-xs flex-none">↳</span>' : ""}
-        <span class="truncate">${escHtml(a.name)}</span>
+        <span class="truncate${a.pending ? " italic" : ""}">${escHtml(a.name)}</span>
         ${a.projectName !== projectAbove ? `<span class="text-base16-500 text-[10px] flex-none" title="in project ${escHtml(a.projectName)}">${escHtml(a.projectName)}</span>` : ""}
         ${hidden.length > 0 ? `<span class="${hiddenColor}${hiddenWorking > 0 ? " pulse-dot" : ""} text-[10px] flex-none tabular-nums" data-agent-hidden="${a.id}">+${hidden.length}</span>` : ""}
         ${!needsAnswer && hiddenNeedsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
@@ -2416,7 +2417,7 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
         ${pendingNotify ? `<span class="${notifyColor} text-xs flex-none" aria-hidden="true">•</span>` : ""}
         ${todos ? `<span class="${todoColor} text-[10px] flex-none ml-auto tabular-nums" data-todo-progress="${a.id}">${todos.done}/${todos.total}</span>` : ""}
       </button>
-      <button
+      ${a.pending ? "" : `<button
         class="flex-none px-1 py-1 text-xs text-base16-500 hover:text-base16-cyan cursor-pointer md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
         data-agent-rename="${a.id}"
         title="rename this chat"
@@ -2428,7 +2429,7 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
         data-archived="${a.archived ? "1" : "0"}"
         title="${archiveLabel} this chat"
         aria-label="${archiveLabel} chat"
-      >${archiveGlyph}</button>
+      >${archiveGlyph}</button>`}
     </div>
   `;
 }
@@ -2594,6 +2595,7 @@ function renderAgentList() {
  *  the local record so the UI reacts immediately; the WS `agent_updated`
  *  broadcast keeps other tabs in sync. */
 async function setAgentArchived(id, archived) {
+  if (isPendingChat(id)) return;
   const agent = agents.find((a) => a.id === id);
   if (agent) agent.archived = archived;
   renderAgentList();
@@ -2627,7 +2629,7 @@ async function setAgentArchived(id, archived) {
  *  `newName` (from `/rename <name>`) skips the prompt. */
 async function promptRenameAgent(id, newName) {
   const agent = agents.find((a) => a.id === id);
-  if (!agent) return;
+  if (!agent || agent.pending) return;
   const name = (newName ?? window.prompt("Rename chat to:", agent.name) ?? "").trim();
   if (!name || name === agent.name) return;
 
@@ -2778,9 +2780,10 @@ function renderAgentHeader() {
   // $agentStatus DOM nodes still exist (display: hidden) so existing
   // code that touches their textContent stays a no-op rather than a
   // crash; we just don't visually render the values anywhere.
-  if (!agent) {
-    if ($agentTitle) $agentTitle.textContent = "";
-    $agentInfo.textContent = "";
+  if (!agent || agent.pending) {
+    // A chat still being created has a name but nothing to act on yet.
+    if ($agentTitle) $agentTitle.textContent = agent ? agent.name : "";
+    $agentInfo.textContent = agent ? `${agent.projectName} · creating…` : "";
     $agentStats.textContent = "";
     // Hide every action pill when no agent is selected.
     if ($interruptBtn) $interruptBtn.classList.add("hidden");
@@ -3349,7 +3352,7 @@ async function selectAgent(id) {
   if (id && !historyLoaded[id]) {
     void fetchHistory(id);
   }
-  if (id) void fetchStats(id);
+  if (id && !isPendingChat(id)) void fetchStats(id);
 
   // Don't auto-focus the input on mobile -- it would summon the on-screen
   // keyboard the moment you tap an agent, which is jarring. Desktop users
@@ -3383,8 +3386,115 @@ async function createAgentQuick(name, projectName, autoNameFrom) {
   return agent.id;
 }
 
-/** True while sendMessage is creating a chat for an `@name` / `@ ` send. */
-let creatingChat = false;
+/** Chats shown in the dashboard before the server has finished creating
+ *  them: placeholder id → promise of the real id.
+ *
+ *  Creating a chat takes seconds (naming it with a model call, adding the
+ *  worktree, starting the session), so an `@name` / `@ ` send doesn't wait
+ *  for it. A placeholder chat appears in the sidebar at once, opened, with
+ *  the message showing as sent; once the server answers, the placeholder is
+ *  swapped for the real chat and the message goes out. */
+const pendingChatCreations = new Map();
+let pendingChatSeq = 0;
+
+function isPendingChat(id) {
+  return pendingChatCreations.has(id);
+}
+
+/** The id to talk to the server with: a placeholder's real id once it
+ *  exists (waiting for it if need be), else `id` itself. Rejects if the
+ *  placeholder's creation failed. */
+async function resolveChatId(id) {
+  return pendingChatCreations.get(id) ?? id;
+}
+
+/** Show a new chat straight away and create it on the server in the
+ *  background. Returns the placeholder's id. */
+function startChatCreation(name, projectName, autoNameFrom) {
+  const tmpId = `pending-${++pendingChatSeq}`;
+  const now = new Date().toISOString();
+  agents.push({
+    id: tmpId,
+    name: name ?? "new chat",
+    projectName,
+    worktreePath: "",
+    branchName: null,
+    state: "starting",
+    createdAt: now,
+    lastActivity: now,
+    model: null,
+    thinkingLevel: null,
+    errorMessage: null,
+    launchedBy: null,
+    pending: true,
+  });
+  historyLoaded[tmpId] = true;
+  const creation = createAgentQuick(name, projectName, autoNameFrom).then(
+    (realId) => {
+      swapPendingChat(tmpId, realId);
+      return realId;
+    },
+    (err) => {
+      forgetPendingChat(tmpId);
+      throw err;
+    },
+  );
+  pendingChatCreations.set(tmpId, creation);
+  // Callers that care about failure await `creation` themselves.
+  creation.catch(() => {});
+  return tmpId;
+}
+
+/** The server created the chat: move what the placeholder showed (its
+ *  pending messages, its selection) onto the real chat. */
+function swapPendingChat(tmpId, realId) {
+  pendingChatCreations.delete(tmpId);
+  agents = agents.filter((a) => a.id !== tmpId);
+  const moved = transcriptByAgent[tmpId];
+  delete transcriptByAgent[tmpId];
+  delete historyLoaded[tmpId];
+  if (moved) {
+    const current = transcriptByAgent[realId];
+    transcriptByAgent[realId] = current
+      ? { ...current, pending: [...(current.pending ?? []), ...(moved.pending ?? [])] }
+      : moved;
+  }
+  // Nothing to fetch yet: the chat's history is empty until the message
+  // that's about to be sent, and the turn's end refetches it anyway.
+  if (historyLoaded[realId] === undefined) historyLoaded[realId] = true;
+  if (pinBottomAgentId === tmpId) pinBottomAgentId = realId;
+  if (selectedAgentId === tmpId) {
+    // Not selectAgent(): that would reset the scroll and cursor of a chat
+    // the user is already looking at.
+    selectedAgentId = realId;
+    writeAgentHash(realId);
+    extensionUI.setSelectedAgent(realId);
+    renderAgentList();
+    renderAgentHeader();
+    updateInputPlaceholder();
+    renderMessages();
+    void fetchStats(realId);
+  } else {
+    renderAgentList();
+  }
+}
+
+/** Creation failed: take the placeholder away again. */
+function forgetPendingChat(tmpId) {
+  pendingChatCreations.delete(tmpId);
+  agents = agents.filter((a) => a.id !== tmpId);
+  delete transcriptByAgent[tmpId];
+  delete historyLoaded[tmpId];
+  if (selectedAgentId === tmpId) {
+    selectedAgentId = null;
+    writeAgentHash(null);
+    extensionUI.setSelectedAgent(null);
+    renderAgentHeader();
+    updateInputPlaceholder();
+    renderMessages();
+  }
+  renderAgentList();
+}
 
 async function sendMessage() {
   const text = $input.value.trim();
@@ -3413,6 +3523,8 @@ async function sendMessage() {
   const mention = parseAtMention(text);
   let targetId;
   let body = text;
+  /** Set when this send creates the chat it goes to. */
+  let creating = false;
   if (mention) {
     body = mention.body;
     const existing = mention.name && agents.find((a) => a.name === mention.name);
@@ -3421,25 +3533,10 @@ async function sendMessage() {
     } else {
       // Create a new agent in the currently-selected project — with the
       // given name, or (bare `@ `) one the model picks from the message.
-      // Creation takes a few seconds (naming, worktree, session start), so
-      // hold the draft read-only meanwhile: a second Enter must not create
-      // a second chat, and the text must survive if creation fails.
-      if (creatingChat) return;
-      creatingChat = true;
-      $input.readOnly = true;
-      $sendBtn.disabled = true;
-      $input.classList.add("opacity-60");
-      try {
-        targetId = await createAgentQuick(mention.name, selectedProjectName, body);
-      } catch (err) {
-        alert(`Could not create ${mention.name ? `@${mention.name}` : "a new chat"}: ${err.message}`);
-        return;
-      } finally {
-        creatingChat = false;
-        $input.readOnly = false;
-        $sendBtn.disabled = false;
-        $input.classList.remove("opacity-60");
-      }
+      // That takes a few seconds, so show the chat now and create it in
+      // the background (see startChatCreation).
+      targetId = startChatCreation(mention.name, selectedProjectName, body);
+      creating = true;
     }
   } else if (selectedAgentId) {
     targetId = selectedAgentId;
@@ -3456,9 +3553,10 @@ async function sendMessage() {
   const imagesForThisSend = pendingImages.slice();
   pendingImages = [];
   // Uploaded files are referenced by path in the message text.
+  const filesForThisSend = pendingFiles.slice();
   body = withAttachmentNote(
     body,
-    pendingFiles.map((f) => f.result),
+    filesForThisSend.map((f) => f.result),
   );
   pendingFiles = [];
   renderAttachmentStrip();
@@ -3513,6 +3611,27 @@ async function sendMessage() {
     renderMessages();
   }
 
+  // A chat still being created gets the message once it exists.
+  if (isPendingChat(targetId)) {
+    try {
+      targetId = await resolveChatId(targetId);
+    } catch (err) {
+      // The placeholder (and the message shown in it) is gone. Give the
+      // text and attachments back so nothing typed is lost — this one's
+      // and any sent to the placeholder after it.
+      const draft = $input.value.trim();
+      $input.value = draft ? `${$input.value}\n\n${text}` : text;
+      autoResize();
+      pendingImages = [...pendingImages, ...imagesForThisSend];
+      pendingFiles = [...pendingFiles, ...filesForThisSend];
+      renderAttachmentStrip();
+      if (creating) {
+        alert(`Could not create ${mention?.name ? `@${mention.name}` : "a new chat"}: ${err.message}`);
+      }
+      return;
+    }
+  }
+
   try {
     const res = await fetch(`/api/agents/${targetId}/message`, {
       method: "POST",
@@ -3552,7 +3671,7 @@ function dropPending(agentId, texts) {
 }
 
 async function stopAgent() {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   await fetch(`/api/agents/${selectedAgentId}/stop`, { method: "POST" });
 }
 
@@ -3565,7 +3684,7 @@ async function stopAgent() {
  *  the editor. Resolves to true if something was actually in flight and got
  *  cancelled. */
 async function interruptAgent() {
-  if (!selectedAgentId) return false;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return false;
   const agentId = selectedAgentId;
   try {
     const res = await fetch(`/api/agents/${agentId}/interrupt`, { method: "POST" });
@@ -3612,7 +3731,7 @@ async function interruptAgent() {
  *  The rolled-back message's text is put back in the composer so it can be
  *  reworded and resent, as pi's `/tree` does. */
 async function rollbackAgent(beforeTs) {
-  if (!selectedAgentId) return false;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return false;
   const agentId = selectedAgentId;
   // Preview from what's on screen; the server picks the same message.
   const messages = stateFor(agentId).messages;
@@ -3672,7 +3791,7 @@ async function rollbackAgent(beforeTs) {
  *  (POST /api/agents/:id/bash). They keep running; the tool calls return
  *  with the output so far and the agent is messaged when they exit. */
 async function backgroundAgentBash() {
-  if (!selectedAgentId) return false;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return false;
   const agentId = selectedAgentId;
   try {
     const res = await fetch(`/api/agents/${agentId}/bash`, { method: "POST" });
@@ -3717,7 +3836,7 @@ function canInterruptSelected() {
  *  Optional `entryId` (passed by per-message fork buttons later) truncates
  *  the forked session at that user message. */
 async function forkAgent(opts = {}) {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   const parent = agents.find((a) => a.id === selectedAgentId);
   const defaultName = parent ? `${parent.name}-fork` : "fork";
   const name = window.prompt(`Name for the forked agent:`, defaultName);
@@ -3747,7 +3866,7 @@ async function forkAgent(opts = {}) {
  *  the successor's first message -- without one it sits idle waiting for
  *  the user. */
 async function handoffAgent(briefing) {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   try {
     const res = await fetch(`/api/agents/${selectedAgentId}/handoff`, {
       method: "POST",
@@ -3768,12 +3887,12 @@ async function handoffAgent(briefing) {
 }
 
 async function resumeAgent() {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   await fetch(`/api/agents/${selectedAgentId}/resume`, { method: "POST" });
 }
 
 async function deleteAgent(evt) {
-  if (!selectedAgentId) return;
+  if (!selectedAgentId || isPendingChat(selectedAgentId)) return;
   const agent = agents.find((a) => a.id === selectedAgentId);
   const hard = !!(evt && evt.shiftKey);
   const suffix = hard ? "AND its worktree/session files on disk" : "(files on disk will be kept)";
@@ -4216,7 +4335,8 @@ function applySlashSelection(mode = "dispatch") {
     const body = args ? `/${pick.name} ${args}` : `/${pick.name}`;
     void (async () => {
       try {
-        await fetch(`/api/agents/${selectedAgentId}/message`, {
+        const agentId = await resolveChatId(selectedAgentId);
+        await fetch(`/api/agents/${agentId}/message`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ message: body, mode: sendMode }),
@@ -4395,7 +4515,7 @@ async function executeSlashCommand(name, args) {
       ? JSON.stringify({ instructions: args })
       : "{}";
     try {
-      const res = await fetch(`/api/agents/${selectedAgentId}/${cmd.endpoint}`, {
+      const res = await fetch(`/api/agents/${await resolveChatId(selectedAgentId)}/${cmd.endpoint}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body,
