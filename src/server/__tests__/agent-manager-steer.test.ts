@@ -319,4 +319,18 @@ describe("AgentManager.sendMessage moves running bash commands to the background
       delete process.env.PIROUETTE_BASH_AUTO_BACKGROUND;
     }
   });
+
+  it("dispatchMessage resolves once the turn has started, not when it ends", async () => {
+    const { manager, session } = await makeManagerWithFakeAgent("agent-d");
+
+    const dispatched = manager.dispatchMessage("agent-d", "brief");
+    expect(await settle(dispatched, 200)).toBe("resolved");
+    expect(session.promptCalls.map((c) => c.text)).toEqual(["brief"]);
+    expect(session.isStreaming).toBe(true);
+
+    const { turn } = await dispatched;
+    expect(await settle(turn, 50)).toBe("timeout");
+    session.finishPrompt();
+    expect(await settle(turn, 200)).toBe("resolved");
+  });
 });

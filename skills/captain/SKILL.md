@@ -64,9 +64,11 @@ directly.
 ## Briefing a crew agent
 
 ```bash
-pru launch <short-name> --project <project>   # prints the id
-pru send <id> --message-file /tmp/brief-<short-name>.md
+pru launch <short-name> --project <project> --message-file /tmp/brief-<short-name>.md
 ```
+
+That creates the agent and delivers the brief in one call, and prints the
+new agent's id.
 
 New agents start on a fresh branch from the project's default branch. For
 stacked work, tell the agent which branch to check out or rebase onto.

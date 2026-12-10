@@ -18,4 +18,12 @@ describe("buildLaunchBody", () => {
   it("names no launcher from a human shell", () => {
     expect(buildLaunchBody("helper", {}, {} as NodeJS.ProcessEnv)).not.toHaveProperty("launchedBy");
   });
+
+  it("carries the first message when one is given", () => {
+    expect(buildLaunchBody("helper", {}, INSIDE, "do the thing")).toMatchObject({
+      launchedBy: "a1b2c3d4",
+      message: "do the thing",
+    });
+    expect(buildLaunchBody("helper", {}, INSIDE)).not.toHaveProperty("message");
+  });
 });

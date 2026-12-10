@@ -115,6 +115,11 @@ program
       "(omit to use the host's default model)",
   )
   .option("-t, --thinking <level>", "Thinking level (off, minimal, low, medium, high)", "off")
+  .option(
+    "--message <text>",
+    "First message for the new agent, delivered in the same call (saves a separate pru send)",
+  )
+  .option("-f, --message-file <path>", "Read the first message from a file")
   .action(launch);
 
 program

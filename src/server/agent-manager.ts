@@ -323,6 +323,24 @@ function sessionDirSignature(dir: string): string | null {
   }
 }
 
+/** Options for `AgentManager.sendMessage` / `dispatchMessage`. */
+export interface SendMessageOptions {
+  mode?: "steer" | "followUp";
+  /** Image attachments forwarded to pi's prompt/steer/followUp.
+   *  Pi's `ImageContent` shape is `{ type: "image", data, mimeType }`;
+   *  callers pass us the raw `{ data, mimeType }` and we wrap. */
+  images?: Array<{ data: string; mimeType: string }>;
+  /** Set when another agent sent this (`pru send` from inside an
+   *  agent). Delivered as an agent-message custom entry instead of a
+   *  user message — see agent-message.ts. */
+  from?: AgentMessageSender;
+  /** Set when a fired watch sent this (watches.ts). `message` is then
+   *  the full model-facing text and `watchBody` what the dashboard
+   *  shows. Delivered as a watch-message custom entry. */
+  watch?: WatchMessageSource;
+  watchBody?: string;
+}
+
 export class AgentManager {
   private handles = new Map<string, AgentHandle>();
   /** Parsed transcripts of stopped agents, most recently used last. */
@@ -2142,26 +2160,21 @@ export class AgentManager {
    *
    *  Both produce `queue_update` events the UI can render to show pending
    *  steering / follow-up messages. */
-  async sendMessage(
+  async sendMessage(id: string, message: string, opts: SendMessageOptions = {}): Promise<void> {
+    const { turn } = await this.dispatchMessage(id, message, opts);
+    await turn;
+  }
+
+  /** Hand a message to a running agent and resolve as soon as it is
+   *  delivered: a turn started, or the message queued into the current one.
+   *  `turn` then settles when that turn ends (rejecting if the prompt
+   *  failed). Callers that only need to know the agent has the message
+   *  (`pru launch --message`) await this and leave `turn` running. */
+  async dispatchMessage(
     id: string,
     message: string,
-    opts: {
-      mode?: "steer" | "followUp";
-      /** Image attachments forwarded to pi's prompt/steer/followUp.
-       *  Pi's `ImageContent` shape is `{ type: "image", data, mimeType }`;
-       *  callers pass us the raw `{ data, mimeType }` and we wrap. */
-      images?: Array<{ data: string; mimeType: string }>;
-      /** Set when another agent sent this (`pru send` from inside an
-       *  agent). Delivered as an agent-message custom entry instead of a
-       *  user message — see agent-message.ts. */
-      from?: AgentMessageSender;
-      /** Set when a fired watch sent this (watches.ts). `message` is then
-       *  the full model-facing text and `watchBody` what the dashboard
-       *  shows. Delivered as a watch-message custom entry. */
-      watch?: WatchMessageSource;
-      watchBody?: string;
-    } = {},
-  ): Promise<void> {
+    opts: SendMessageOptions = {},
+  ): Promise<{ turn: Promise<void> }> {
     // Critical: do NOT hold the agent lock across `await session.prompt()`.
     //
     // pi.session.prompt() returns a promise that doesn't resolve until the
@@ -2345,18 +2358,21 @@ export class AgentManager {
       };
     });
 
-    if (result) {
-      try {
-        await result.promptPromise;
+    if (!result) {
+      console.log(`[agent-manager] ${mode} enqueued for ${id}`);
+      return { turn: Promise.resolve() };
+    }
+    const turn = result.promptPromise.then(
+      () => {
         console.log(`[agent-manager] prompt resolved for ${id}`);
-      } catch (err) {
+      },
+      (err: unknown) => {
         console.log(`[agent-manager] prompt rejected for ${id}: ${err}`);
         this.markPromptFailure(id, err);
         throw err;
-      }
-    } else {
-      console.log(`[agent-manager] ${mode} enqueued for ${id}`);
-    }
+      },
+    );
+    return { turn };
   }
 
   private autoBackgroundForMessage(id: string, reason: string): void {
@@ -3428,7 +3444,9 @@ export class AgentManager {
 
   private handleAgentEvent(agentId: string, event: AgentSessionEvent): void {
     const normalized = normalizeEvent(event);
-    console.log(`[agent-manager] event from ${agentId}: ${event.type}`);
+    // Not the streaming deltas: one line per token was ~95% of the log
+    // (hundreds of MB) and a synchronous write on the event loop each time.
+    if (event.type !== "message_update") console.log(`[agent-manager] event from ${agentId}: ${event.type}`);
     if (event.type === "compaction_end" && event.errorMessage && !event.aborted) {
       console.error(`[agent-manager] compaction failed for ${agentId} (${event.reason}): ${event.errorMessage}`);
     }

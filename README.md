@@ -286,7 +286,7 @@ overridden per host under `[hosts.<name>.dotfiles]`.
 
 | command | purpose |
 |---|---|
-| `pru launch <name>` | Create a new pi agent (`--project`, `--model`, `--thinking` optional) |
+| `pru launch <name>` | Create a new pi agent (`--project`, `--model`, `--thinking` optional; `--message` / `--message-file` briefs it in the same call) |
 | `pru list` | List all agents and their state (`--archived` includes archived ones) |
 | `pru send <agent> <msg>` | Send a message to an agent (`--message-file`, `--follow-up`, `--attach <file>` (repeatable); from inside an agent it's signed as that agent, `--as-user` to opt out) |
 | `pru notify <msg>` | Raise a desktop notification in open dashboards (`--title`, `--url` opens on click, `--agent`; defaults to self) |
