@@ -656,7 +656,11 @@ row. Until then, a chat whose turn is over but which is waiting on a watch
 has a hollow blue ring in the chat list instead of the filled dot, so you
 can tell it from one that is waiting on you. A `pr` watch fires when a check fails or all pass, on a new review or
 comment, on merge/close, or on a new merge conflict (`--on` narrows that).
-`pr` and `until` give up after 24h by default and say so. Every watch fires
+`pr` and `until` give up after 24h by default and say so. To wait for a
+process that is already running, don't use `until '! pgrep -f <pattern>'`:
+the watch's own `bash -c` command line contains the pattern, so it never
+fires. Bracket a character (`pgrep -f "[t]rain.py"`) or check the PID with
+`kill -0`. Every watch fires
 once. Watches live in `state/watches.json` and survive a server restart,
 except `cmd`, whose process the restart kills; the agent is told. They move
 to the successor on handoff and are dropped when their agent is removed.

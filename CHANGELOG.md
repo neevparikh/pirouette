@@ -173,6 +173,12 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **The watch skill warns about `until '! pgrep -f ...'`.** That check
+  never fires, because pgrep matches the watch's own `bash -c` shell,
+  whose command line holds the same pattern; agents using it to wait for
+  a job sat idle long after the job had finished. The skill and README
+  now say to start jobs with `pru watch cmd`, or to bracket a character
+  (`"[t]rain.py"`) or check the PID when the job is already running.
 - **A message you send mid-turn shows up where the agent read it.** It
   used to be drawn where the transcript ended when you pressed send, so
   the agent's work before it took the message appeared after it. Until

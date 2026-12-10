@@ -44,6 +44,8 @@ compacted.
 - **`until '<command>'`** re-runs the command every `--every` (default
   60s) and fires the first time it exits 0, with its output. Make it
   cheap and side-effect free; it may run hundreds of times.
+  To wait for a process to end, see below: the obvious `pgrep` check
+  never fires.
 - **`timer <duration>`**: `30m`, `2h`, `1d`.
 
 `pr` and `until` give up after 24h by default (`--timeout` to change it,
@@ -52,6 +54,28 @@ if you need to keep waiting, e.g. after pushing a fix for a failed check.
 
 Quote the command as one argument. Unquoted words that start with `-`
 are read as `pru` options.
+
+## Waiting for a process to finish
+
+If you're starting the job, start it with `pru watch cmd '<job>'` (over
+ssh too: `pru watch cmd 'ssh box ./run.sh'`) and you'll hear when it
+exits, with its exit code and output.
+
+If the job is already running, don't write `until '! pgrep -f
+train.py'`: it never fires. `pgrep -f` matches full command lines,
+and the watch runs its check in `bash -c '! pgrep -f train.py'`,
+whose own command line contains the pattern, so pgrep always finds
+something. The same goes for `[ -z "$(pgrep -f ...)" ]`, `ps aux | grep
+...`, and the same checks run through `ssh`. Instead:
+
+- Bracket one character so the pattern no longer matches its own text:
+  `until '! pgrep -f "[t]rain.py"'`.
+- Or wait on the PID: `until '! kill -0 12345'` (locally) or on a file
+  the job writes when it's done.
+
+Run the check once yourself before setting the watch: it should exit
+non-zero while the job runs, and nothing in it should still match once
+the job is gone.
 
 ## Who gets woken
 
