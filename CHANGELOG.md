@@ -9,6 +9,15 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Messages to other agents read as messages.** A bash call that
+  only runs `pru send` (optionally behind `cd`/`export`, piped through
+  `tail`, reading a brief from `--message-file` or a `cat > FILE <<EOF`
+  heredoc, or looping over recipients) is drawn as the message it sends:
+  "to agent <name>" with a link to that chat, the rendered Markdown body,
+  and a Sent/Failed status in place of the "✓ message sent" output. It
+  stays visible in the "final outputs only" view instead of folding away
+  with the other tool calls. "command" on the row shows the bash behind it.
+  Commands that do anything else draw as ordinary bash calls.
 - **Agents can't sit and wait in a tool call.** A `bash` command whose
   foreground part would wait 5 seconds or more (`sleep 30; tail log`, a
   loop that sleeps between checks, `tail -f`, `gh pr checks --watch`,

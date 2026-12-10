@@ -612,6 +612,37 @@
       }
       .agent-msg-sender:focus-visible { outline: 1px solid rgb(var(--color-base16-blue)); outline-offset: 2px; }
       .pi-row-agent-msg .message-expand { color: rgb(var(--color-base16-blue)); }
+      /* A bash call that only messages other agents (`pru send`), drawn as
+         the message it sends: purple, ruled on the right, "to agent <name>". */
+      .pi-row-agent-send {
+        background: rgb(var(--color-base16-purple) / 0.07);
+        box-shadow: inset -3px 0 0 rgb(var(--color-base16-purple) / 0.65);
+      }
+      .pi-row-agent-send .agent-msg-label { color: rgb(var(--color-base16-purple)); }
+      .pi-row-agent-send .message-expand { color: rgb(var(--color-base16-purple)); }
+      .agent-send-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.5rem;
+      }
+      .agent-send-target { text-transform: none; letter-spacing: normal; }
+      .agent-send-tag {
+        margin-left: 0.25rem;
+        padding: 0 0.3rem;
+        border-radius: 3px;
+        background: rgb(var(--color-base16-purple) / 0.15);
+        text-transform: none;
+        letter-spacing: normal;
+        font-weight: 500;
+      }
+      .agent-send-cmd {
+        font-size: 11px;
+        color: rgb(var(--color-base16-500));
+        cursor: pointer;
+      }
+      .agent-send-cmd:hover { color: rgb(var(--color-base16-700)); text-decoration: underline; }
+      .agent-send-attach { font-size: 12px; color: rgb(var(--color-base16-500)); }
       /* A message from a fired watch (`pru watch`): same idea in yellow. */
       .pi-row-watch-msg {
         background: rgb(var(--color-base16-yellow) / 0.07);
@@ -915,6 +946,7 @@
     <link rel="modulepreload" href="render.js" />
     <link rel="modulepreload" href="content-policy.js" />
     <link rel="modulepreload" href="transcript.js" />
+    <link rel="modulepreload" href="agent-send.js" />
     <link rel="modulepreload" href="tool-content.js" />
     <link rel="modulepreload" href="message-markdown.js" />
     <link rel="modulepreload" href="pi-markdown.js" />

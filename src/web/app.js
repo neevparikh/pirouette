@@ -3068,6 +3068,8 @@ function renderMessages() {
         widthCols: cols,
         flow: !monoFont,
         agentRunning: agents.find((a) => a.id === selectedAgentId)?.state === "running",
+        // Names the recipients of `pru send` calls.
+        agents,
       });
     }
   }

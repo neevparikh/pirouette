@@ -1078,3 +1078,65 @@ describe("renderTranscriptBlocks view filter", () => {
     expect(html(false)).not.toContain("fold-running");
   });
 });
+
+describe("messages to other agents", () => {
+  const call = (id, command) => ({ role: "tool", toolName: "bash", toolCallId: id, args: { command }, content: "", ts: 0 });
+  const result = (id, content, isError = false) => ({ role: "tool_result", toolName: "bash", toolCallId: id, content, isError, ts: 0 });
+  const agents = [{ id: "a1b2c3d4", name: "builder" }];
+  const state = {
+    ...initialTranscriptState(),
+    messages: [
+      { role: "user", content: "go", ts: 0 },
+      call("c1", "ls"),
+      result("c1", "x"),
+      call("s1", 'pru send a1b2c3d4 "Please **build** it." 2>&1 | tail -1'),
+      result("s1", "✓ message sent to a1b2c3d4 as agent me"),
+      call("c2", "ls"),
+      result("c2", "y"),
+      { role: "assistant", content: "Asked the builder.", ts: 0 },
+    ],
+  };
+  const OUTPUTS = { thinking: false, tools: false, interim: false };
+
+  it("draws the send as a message and folds its output into the row", () => {
+    const blocks = renderTranscriptBlocks(state, new Set(), { agents });
+    expect(blocks.map((b) => b.key)).toEqual([
+      "msg:0", "tc:c1:tool", "tc:c1:tool_result", "tc:s1:tool", "tc:c2:tool", "tc:c2:tool_result", "msg:7",
+    ]);
+    const row = blocks[3].html;
+    expect(row).toContain("pi-row-agent-send");
+    expect(row).toContain('data-open-agent="a1b2c3d4"');
+    expect(row).toContain(">builder</button>");
+    expect(row).toContain("Please **build** it.");
+    expect(row).toContain("Sent");
+    expect(row).not.toContain("tail -1");
+    expect(renderTranscriptBlocks(state, new Set(["tc:s1:tool:cmd"]), { agents })[3].html).toContain("tail -1");
+  });
+
+  it("keeps the send visible when only final outputs are shown", () => {
+    const keys = renderTranscriptBlocks(state, new Set(), { view: OUTPUTS, agents }).map((b) => b.key);
+    expect(keys).toEqual(["msg:0", "fold:tc:c1:tool", "tc:s1:tool", "fold:tc:c2:tool", "msg:7"]);
+  });
+
+  it("shows the output of a send that failed", () => {
+    const failed = { ...state, messages: state.messages.map((m) => m.toolCallId === "s1" && m.role === "tool_result" ? result("s1", "✗ failed to send message: no such agent") : m) };
+    const blocks = renderTranscriptBlocks(failed, new Set(), { agents });
+    expect(blocks.map((b) => b.key)).toContain("tc:s1:tool_result");
+    expect(blocks.find((b) => b.key === "tc:s1:tool").html).toContain("Failed");
+  });
+
+  it("fills in a brief written by an earlier call", () => {
+    const s = {
+      ...initialTranscriptState(),
+      messages: [
+        { role: "tool", toolName: "write", toolCallId: "w1", args: { path: "/tmp/brief.md", content: "The brief." }, ts: 0 },
+        result("w1", "ok"),
+        call("s2", "for a in a1b2c3d4 zz; do pru send $a --message-file /tmp/brief.md; done"),
+      ],
+    };
+    const html = renderTranscriptBlocks(s, new Set(), { agents }).find((b) => b.key === "tc:s2:tool").html;
+    expect(html).toContain("The brief.");
+    expect(html).toContain("to agents");
+    expect(html).toContain(">builder</button>, <span class=\"agent-send-target\">zz</span>");
+  });
+});

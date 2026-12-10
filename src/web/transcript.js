@@ -13,7 +13,8 @@ import {
 import { renderMessageMarkdown } from "./message-markdown.js";
 import { renderMessagePreview } from "./message-preview.js";
 import { isHistoryImageUrl, isRasterDataUrl } from "./content-policy.js";
-import { renderToolBody, toolLanguageFromPath, toolResultLanguage } from "./tool-content.js";
+import { highlightToolCode, renderToolBody, toolLanguageFromPath, toolResultLanguage } from "./tool-content.js";
+import { agentSendSucceeded, agentSendsForCall, briefFilesWritten } from "./agent-send.js";
 
 /**
  * @typedef {Object} ChatMessage
@@ -508,6 +509,10 @@ export function renderMessage(msg, idx, expandedItems, opts) {
       </div>`;
   }
 
+  if (msg.role === "tool" && msg.agentSends) {
+    return renderAgentSend(msg, messageKey(msg, idx), expanded, opts);
+  }
+
   if (msg.role === "tool") {
     const desc = describeToolCall(msg.toolName, msg.args);
     const key = messageKey(msg, idx);
@@ -655,6 +660,18 @@ export function renderTranscriptBlocks(state, expandedItems, opts) {
     if (msg.role === "tool") calls.set(msg.toolCallId, msg);
     if (msg.role === "tool_result") results.set(msg.toolCallId, msg);
   }
+  // Bash calls that only message other agents draw as messages, and their
+  // "✓ message sent" output folds into the call's status.
+  const sendCalls = agentSendCalls(msgs);
+  const absorbed = new Set();
+  if (sendCalls.size > 0) {
+    for (let i = 0; i < msgs.length; i++) {
+      const msg = msgs[i];
+      if (msg.role === "tool_result" && sendCalls.has(msg.toolCallId) && agentSendSucceeded(msg)) {
+        absorbed.add(i);
+      }
+    }
+  }
   // Long chats render only their tail; `startIndex` > 0 swaps everything
   // before it for one "earlier messages" row (see app.js).
   const start = Math.max(0, Math.min(renderOpts.startIndex ?? 0, msgs.length));
@@ -664,7 +681,7 @@ export function renderTranscriptBlocks(state, expandedItems, opts) {
   // Rows the view hides collapse, run by run, into one fold row that says
   // what is behind it and opens that run on click.
   const view = renderOpts.view;
-  const kinds = hidesAnything(view) ? hiddenKinds(state, view) : null;
+  const kinds = hidesAnything(view) ? hiddenKinds(state, view, sendCalls, absorbed) : null;
   let foldOpen = false;
   for (let i = start; i < msgs.length; i++) {
     if (kinds?.[i]) {
@@ -687,13 +704,19 @@ export function renderTranscriptBlocks(state, expandedItems, opts) {
         }
       }
     }
+    if (absorbed.has(i)) continue;
     const orig = msgs[i];
     let msg = orig;
     const result = msg.toolCallId && results.get(msg.toolCallId);
     // `dep` is whatever else, besides the message itself, its row reads:
     // the call's result status, or the result's call args.
     let dep;
-    if (msg.role === "tool" && result) {
+    const sends = msg.role === "tool" && sendCalls.get(msg.toolCallId);
+    if (sends) {
+      const status = result ? (agentSendSucceeded(result) ? "completed" : "failed") : msg.toolStatus;
+      msg = { ...msg, toolStatus: status, agentSends: sends };
+      dep = agentSendDep(msg, messageKey(msg, i), expanded, renderOpts);
+    } else if (msg.role === "tool" && result) {
       dep = result.isError ? "failed" : "completed";
       msg = { ...msg, toolStatus: dep };
     } else if (msg.role === "tool_result" && msg.toolCallId) {
@@ -767,8 +790,10 @@ export function hidesAnything(view) {
   return !!view && VIEW_KINDS.some((k) => view[k] === false);
 }
 
-/** For each message, the kind it is hidden as, or null if it is shown. */
-function hiddenKinds(state, view) {
+/** For each message, the kind it is hidden as, or null if it is shown.
+ *  Messages to other agents stay visible however tool calls are set: they
+ *  are part of the conversation, not of the work. */
+function hiddenKinds(state, view, sendCalls, absorbed) {
   const msgs = state.messages;
   const kinds = new Array(msgs.length).fill(null);
   // Walking backwards, the first assistant text met in a turn is its final
@@ -780,6 +805,8 @@ function hiddenKinds(state, view) {
       finalSeen = false;
     } else if (msg.role === "thinking") {
       if (view.thinking === false) kinds[i] = "thinking";
+    } else if (msg.role === "tool" && sendCalls?.has(msg.toolCallId)) {
+      // shown
     } else if (msg.role === "tool" || msg.role === "tool_result") {
       if (view.tools === false) kinds[i] = "tools";
     } else if (msg.role === "assistant") {
@@ -789,6 +816,15 @@ function hiddenKinds(state, view) {
         finalSeen = true;
       }
     }
+  }
+  // A send's folded-away result never renders. Inside a hidden run it
+  // keeps the run whole; anywhere else it must not start a fold of its own.
+  for (const i of absorbed ?? []) {
+    let a = i - 1;
+    while (a >= 0 && absorbed.has(a)) a--;
+    let b = i + 1;
+    while (b < msgs.length && absorbed.has(b)) b++;
+    kinds[i] = a >= 0 && b < msgs.length && kinds[a] && kinds[b] ? "absorbed" : null;
   }
   return kinds;
 }
@@ -825,6 +861,127 @@ function renderFoldRow(foldKey, msgs, kinds, a, b, results, open, opts) {
     <div class="pi-row pi-row-fold px-4 py-1" data-msg-key="${escHtml(foldKey)}">
       <button type="button" class="fold-toggle" data-toggle="${escHtml(foldKey)}" aria-expanded="${open}"><span aria-hidden="true">${open ? "▾" : "▸"}</span> ${escHtml(parts.join(" · "))}${open ? "" : " hidden"}</button>${runningHtml}
     </div>`;
+}
+
+/** Resolved sends, by tool call ID, of every bash call that only messages
+ *  other agents. A `--message-file` brief written by an earlier call (the
+ *  write tool, or `cat > FILE <<EOF`) is filled in from that call. */
+function agentSendCalls(msgs) {
+  const out = new Map();
+  let files = null;
+  for (const msg of msgs) {
+    if (msg.role !== "tool") continue;
+    const name = (msg.toolName || "").toLowerCase();
+    const args = parseToolArgs(msg.args);
+    if (name === "write" && args && typeof args.content === "string") {
+      const path = args.path || args.file_path;
+      if (typeof path === "string") (files ??= new Map()).set(path, args.content);
+      continue;
+    }
+    if (name !== "bash") continue;
+    const sends = agentSendsForCall(name, msg.args);
+    if (sends && msg.toolCallId) {
+      out.set(msg.toolCallId, sends.map((send) => {
+        if (send.text !== null) return send;
+        const text = files?.get(send.messageFile);
+        return typeof text === "string" ? { ...send, text: text.replace(/\n+$/, "") } : send;
+      }));
+    }
+    const written = briefFilesWritten(msg.args);
+    if (written) for (const [path, text] of written) (files ??= new Map()).set(path, text);
+  }
+  return out;
+}
+
+/** Sends to the same agents with the same message, grouped so a broadcast
+ *  draws once with every recipient. */
+function groupSends(sends) {
+  const groups = [];
+  for (const send of sends) {
+    const prev = groups[groups.length - 1];
+    if (
+      prev &&
+      prev.text === send.text &&
+      prev.messageFile === send.messageFile &&
+      prev.followUp === send.followUp &&
+      prev.asUser === send.asUser &&
+      prev.attach.join("\0") === send.attach.join("\0")
+    ) {
+      if (!prev.targets.includes(send.target)) prev.targets.push(send.target);
+    } else {
+      groups.push({ ...send, targets: [send.target] });
+    }
+  }
+  return groups;
+}
+
+/** The agent a `pru send` target names: an id, or a unique name. */
+function resolveAgent(target, agents) {
+  if (!Array.isArray(agents)) return null;
+  const byId = agents.find((a) => a.id === target);
+  if (byId) return byId;
+  const byName = agents.filter((a) => a.name === target);
+  return byName.length === 1 ? byName[0] : null;
+}
+
+/** Everything besides the message that a send row's HTML depends on, for
+ *  the render memo. */
+function agentSendDep(msg, key, expanded, opts) {
+  const names = msg.agentSends.map((s) => resolveAgent(s.target, opts.agents)?.name ?? "");
+  const open = [key, `${key}:cmd`, ...msg.agentSends.map((_, g) => `${key}:${g}`)].map((k) => expanded.has(k) ? 1 : 0);
+  return JSON.stringify([msg.toolStatus, msg.agentSends, names, open]);
+}
+
+function renderAgentSendStatus(status) {
+  const label = { running: "Sending", completed: "Sent", failed: "Failed" }[status] || "No result";
+  const state = ["running", "completed", "failed"].includes(status) ? status : "unknown";
+  return `<span class="tool-status tool-status-${state}"${state === "running" ? ' role="status"' : ""}>${state === "running" ? '<span class="tool-spinner" aria-hidden="true"></span>' : ""}${label}</span>`;
+}
+
+/** A bash call that only runs `pru send`, drawn as the message it sends. */
+function renderAgentSend(msg, key, expanded, opts) {
+  const groups = groupSends(msg.agentSends);
+  const cmdKey = `${key}:cmd`;
+  const cmdOpen = expanded.has(cmdKey);
+  const command = parseToolArgs(msg.args)?.command ?? "";
+  const status = msg.toolStatus === "running" && opts?.agentRunning === false ? "unknown" : msg.toolStatus;
+  const html = groups.map((g, gi) => {
+    const recipients = g.targets.map((t) => {
+      const agent = resolveAgent(t, opts?.agents);
+      return agent
+        ? `<button type="button" class="agent-msg-sender" data-open-agent="${escHtml(agent.id)}" title="Open ${escHtml(agent.name)} (${escHtml(agent.id)})">${escHtml(agent.name)}</button>`
+        : `<span class="agent-send-target">${escHtml(t)}</span>`;
+    }).join(", ");
+    const tags = [g.followUp ? "follow-up" : "", g.asUser ? "as user" : ""].filter(Boolean)
+      .map((t) => ` <span class="agent-send-tag">${t}</span>`).join("");
+    const controls = gi === 0
+      ? `${renderAgentSendStatus(status)}<button type="button" class="agent-send-cmd" data-toggle="${escHtml(cmdKey)}" aria-expanded="${cmdOpen}" title="Show the bash command">${cmdOpen ? "hide" : "command"}</button>`
+      : "";
+    const attach = g.attach.length > 0
+      ? `<div class="agent-send-attach">attached: ${g.attach.map((a) => `<code>${escHtml(a)}</code>`).join(", ")}</div>`
+      : "";
+    let body = "";
+    if (g.text === null) {
+      body = `<div class="agent-send-attach">message read from <code>${escHtml(g.messageFile)}</code></div>`;
+    } else if (g.text) {
+      const rendered = opts?.widthCols
+        ? renderMessageMarkdown(g.text, { widthCols: opts.widthCols, flow: opts.flow })
+        : `<pre class="whitespace-pre-wrap">${escHtml(g.text)}</pre>`;
+      body = renderMessagePreview(rendered, gi === 0 ? key : `${key}:${gi}`, expanded, "message");
+    }
+    return `
+        <div class="agent-send-head"><div class="agent-msg-label">to agent${g.targets.length > 1 ? "s" : ""} ${recipients}${tags}</div>${controls}</div>
+        ${attach}
+        ${body}`;
+  }).join("");
+  const cmdHtml = cmdOpen
+    ? `<div class="tool-content"><div class="tool-body"><pre class="tool-code"><code class="hljs language-bash">${highlightToolCode(command, "bash")}</code></pre></div></div>`
+    : "";
+  return `
+      <div class="message-enter pi-row pi-row-agent-send flex flex-col gap-1 px-4 py-3" data-msg-key="${escHtml(key)}">
+        ${html}
+        ${cmdHtml}
+      </div>`;
 }
 
 /** Key of the row standing in for messages before `startIndex`. */
