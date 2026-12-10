@@ -121,6 +121,12 @@ describe("findForegroundWait", () => {
     ["setsid -f bash -c 'sleep 30'", 0],
     // Quoted for another program, which runs it later or elsewhere.
     ["pru watch cmd 'sleep 30; make test'", 0],
+    ["pru watch cmd 'gh run watch 123 --exit-status -i 5'", 0],
+    // Asking for usage.
+    ["gh run watch --help | grep interval", 0],
+    ["gh pr checks --watch --help", 0],
+    ["watch -h", 0],
+    ["kubectl get pods --help", 0],
     ["pru watch until 'until test -f /tmp/done; do sleep 5; done'", 0],
     ["docker run -d --name t img sleep infinity", 0],
     ["echo 'sleep 30'", 0],

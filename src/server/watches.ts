@@ -11,8 +11,14 @@
  *    - `timer`  fire after a delay ("check back in 2h").
  *    - `cmd`    run a shell command in the background; fire when it exits,
  *               with the exit code and the tail of its output.
- *    - `until`  re-run a shell command every N seconds; fire the first time
- *               it exits 0.
+ *    - `until`  re-run a shell command until it exits 0; fire the first
+ *               time it does.
+ *
+ *  `until` and `pr` poll, so they notice a change only at the next check.
+ *  Checks start a few seconds apart and back off as the wait goes on
+ *  (`pollDelayMs`): a job that takes a minute is noticed within seconds,
+ *  not up to a minute late, and a day-long wait still costs a check a
+ *  minute. `--every` caps the gap.
  *    - `pr`     poll a GitHub PR with `gh`; fire when its checks finish (or
  *               one fails), a review or comment lands, it's merged or
  *               closed, or it picks up a merge conflict.
@@ -22,12 +28,15 @@
  *  left waiting on something that will never come.
  *
  *  Watches persist in `<stateDir>/watches.json`, so `timer`, `until` and
- *  `pr` carry on across a server restart. A `cmd` doesn't: the restart
- *  kills the process (it's in the service's cgroup), so on boot the agent
- *  is told its command was killed, with whatever output it had produced.
+ *  `pr` carry on across a server restart. A `cmd` does too where the host
+ *  has a systemd user instance: the command runs in its own transient
+ *  scope (`userScopeLauncher`), outside pirouette.service's cgroup, which
+ *  systemd kills on restart. The next server adopts it and reports its
+ *  exit. Without one, a restart kills the command, and on boot the agent
+ *  is told so, with whatever output it had produced.
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -145,9 +154,18 @@ export interface WatchMessage {
 
 export const MAX_WATCH_MS = 30 * 24 * 60 * 60 * 1000;
 export const DEFAULT_POLL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
-export const MIN_EVERY_MS = 10_000;
+export const MIN_EVERY_MS = 5_000;
+/** `--every` is the longest gap between checks; see `pollDelayMs`. */
 export const DEFAULT_UNTIL_EVERY_MS = 60_000;
 export const DEFAULT_PR_EVERY_MS = 60_000;
+/** The first checks of an `until` / `pr` watch are this far apart... */
+export const FIRST_POLL_DELAY_MS = 5_000;
+/** ...and later ones a tenth of the time waited so far, up to `--every`.
+ *  So a watch fires at most ~10% (or 5s) later than the thing it waits for. */
+export const POLL_BACKOFF_FRACTION = 0.1;
+/** How often a server checks on a `cmd` it didn't start (one a previous
+ *  server started, or an adopted bash call), by its pid. */
+export const ADOPTED_PID_CHECK_MS = 5_000;
 /** A single `until` / `gh` invocation gets this long before it's killed. */
 export const POLL_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 /** Give up on a poll after this many failures in a row, and tell the agent. */
@@ -213,6 +231,15 @@ export function formatDuration(ms: number): string {
   if (m) parts.push(`${m}m`);
   if (s && !d) parts.push(`${s}s`);
   return parts.slice(0, 2).join(" ") || "0s";
+}
+
+/** Delay before the next check of an `until` / `pr` watch: 5s at first,
+ *  then a tenth of the time it has waited so far, never more than its
+ *  `everyMs` (and never less, if `everyMs` is below the 5s start). */
+export function pollDelayMs(w: Pick<Watch, "createdAt" | "everyMs">, now: number): number {
+  const cap = w.everyMs ?? DEFAULT_UNTIL_EVERY_MS;
+  const waited = Math.max(0, now - Date.parse(w.createdAt));
+  return Math.min(cap, Math.max(FIRST_POLL_DELAY_MS, Math.round(waited * POLL_BACKOFF_FRACTION)));
 }
 
 // ---------------------------------------------------------------------------
@@ -639,6 +666,48 @@ function killGroup(pid: number | undefined | null, signal: NodeJS.Signals = "SIG
   }
 }
 
+/** Prefix for a `cmd` watch's argv (and env to add) that runs it in its own
+ *  systemd scope. */
+export type ScopeLauncher = (watchId: string) => { argv: string[]; env: Record<string, string> };
+
+/** A launcher that puts each `cmd` watch in a transient scope of the
+ *  user's systemd instance (`pirouette-watch-<id>-<time>.scope`), outside
+ *  pirouette.service's cgroup, so a restart of the service doesn't kill
+ *  it. The same mechanism as `systemd-run --user --scope` by hand. Null
+ *  when there's no user instance to talk to (no systemd, or no linger),
+ *  and the caller should run commands as plain children. */
+export function userScopeLauncher(
+  probe: (env: NodeJS.ProcessEnv) => boolean = probeUserManager,
+): ScopeLauncher | null {
+  const env: Record<string, string> = {};
+  if (!process.env.XDG_RUNTIME_DIR && typeof process.getuid === "function") {
+    env.XDG_RUNTIME_DIR = `/run/user/${process.getuid()}`;
+  }
+  if (!probe({ ...process.env, ...env })) return null;
+  return (watchId) => ({
+    argv: [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--collect",
+      "--quiet",
+      `--unit=pirouette-watch-${watchId}-${Date.now().toString(36)}`,
+      "--",
+    ],
+    env,
+  });
+}
+
+function probeUserManager(env: NodeJS.ProcessEnv): boolean {
+  try {
+    execFileSync("systemctl", ["--user", "show-environment"], { env, stdio: "ignore", timeout: 5_000 });
+    execFileSync("sh", ["-c", "command -v systemd-run"], { env, stdio: "ignore", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function pidAlive(pid: number | null): boolean {
   if (!pid) return false;
   try {
@@ -664,6 +733,9 @@ export interface WatchManagerDeps {
    *  delivered, cancelled, moved to another agent). */
   onChange?: () => void;
   run?: CommandRunner;
+  /** Wraps each `cmd` watch's command so it outlives a server restart;
+   *  see `userScopeLauncher`. Absent: commands are plain children. */
+  scopeLauncher?: ScopeLauncher | null;
   now?: () => number;
   /** Delay between delivery retries. */
   retryMs?: number;
@@ -732,8 +804,9 @@ export class WatchManager {
     if (this.watches.size) console.log(`[watches] resumed ${this.watches.size} watch(es)`);
   }
 
-  /** Stop timers. Running cmd processes are left alone: a restart kills
-   *  them anyway, and the next boot reports it. */
+  /** Stop timers. Running cmd processes are left alone: the next boot
+   *  adopts the ones that survive (in their own scope) and reports the
+   *  ones the restart killed. */
   async stop(): Promise<void> {
     this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
@@ -823,7 +896,7 @@ export class WatchManager {
       }
     }
     this.save();
-    if (w.kind !== "cmd") this.schedule(w, w.kind === "timer" ? deadlineMs! - now : w.everyMs!);
+    if (w.kind !== "cmd") this.schedule(w, w.kind === "timer" ? deadlineMs! - now : pollDelayMs(w, now));
     else if (w.deadline) this.schedule(w, Date.parse(w.deadline) - now);
     return { ...w };
   }
@@ -870,7 +943,7 @@ export class WatchManager {
         this.finishCommand(cur, code, signal);
       });
     } else {
-      this.schedule(w, 15_000);
+      this.schedule(w, ADOPTED_PID_CHECK_MS);
     }
     this.save();
     console.log(`[watches] ${w.id} adopted backgrounded bash command (pid ${w.pid}) for ${agentId}`);
@@ -1014,7 +1087,7 @@ export class WatchManager {
           return;
         }
       }
-      this.schedule(w, w.everyMs ?? DEFAULT_UNTIL_EVERY_MS);
+      this.schedule(w, pollDelayMs(w, this.now()));
     } finally {
       this.polling.delete(w.id);
     }
@@ -1028,6 +1101,7 @@ export class WatchManager {
       return;
     }
     this.save();
+    // Back off fully after a failure: a broken check needn't be retried fast.
     this.schedule(w, w.everyMs ?? DEFAULT_UNTIL_EVERY_MS);
   }
 
@@ -1055,8 +1129,15 @@ export class WatchManager {
     // restarts while the command keeps going (dev setups without
     // systemd) can still tell how it ended.
     const wrapper = 'bash -c "$1"; code=$?; echo "$code" > "$2"; exit "$code"';
-    const child = spawn("bash", ["-c", wrapper, "pru-watch", w.command!, this.exitPath(w.id)], {
+    const argv = ["bash", "-c", wrapper, "pru-watch", w.command!, this.exitPath(w.id)];
+    // In its own systemd scope where there is one, so a server restart
+    // doesn't kill it. `systemd-run --scope` execs the command, so the pid
+    // (and process group) is still the wrapper's.
+    const scope = this.deps.scopeLauncher?.(w.id);
+    const [file, ...args] = scope ? [...scope.argv, ...argv] : argv;
+    const child = spawn(file, args, {
       cwd: w.cwd ?? undefined,
+      env: scope ? { ...process.env, ...scope.env } : undefined,
       detached: true,
       stdio: ["ignore", fd, fd],
     });
@@ -1070,6 +1151,8 @@ export class WatchManager {
     });
     child.on("exit", (code, signal) => {
       this.children.delete(w.id);
+      // After stop() the next server owns the watch (and reads the exit file).
+      if (this.stopped) return;
       const cur = this.watches.get(w.id);
       if (!cur || cur.firedText !== null) return;
       this.finishCommand(cur, code, signal);
@@ -1131,7 +1214,11 @@ export class WatchManager {
     }
     // Still running: check again later (adopted processes need polling;
     // our own children report through the exit handler).
-    const next = this.children.has(w.id) ? (deadline !== null ? deadline - now : MAX_TIMEOUT_CHUNK_MS) : 15_000;
+    const next = this.children.has(w.id)
+      ? deadline !== null
+        ? deadline - now
+        : MAX_TIMEOUT_CHUNK_MS
+      : ADOPTED_PID_CHECK_MS;
     this.schedule(w, deadline !== null ? Math.min(next, deadline - now) : next);
   }
 

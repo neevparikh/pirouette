@@ -194,7 +194,7 @@ withWatchOptions(
     )
     .option("-R, --repo <owner/name>", "Repository (default: the one in the current directory)")
     .option("--on <events>", "Comma-separated subset of checks,reviews,merged,conflict (default: all)")
-    .option("-e, --every <duration>", "How often to check (default 60s)"),
+    .option("-e, --every <duration>", "Longest gap between checks: they start 5s apart and back off to this (default 60s)"),
   "Give up after this long (default 24h)",
 ).action(watchPr);
 
@@ -215,7 +215,7 @@ withWatchOptions(
       "Re-run a shell command (in the current directory) until it exits 0, then fire with its output. " +
         "Quote the command.",
     )
-    .option("-e, --every <duration>", "How often to run it (default 60s)"),
+    .option("-e, --every <duration>", "Longest gap between runs: they start 5s apart and back off to this (default 60s)"),
   "Give up after this long (default 24h)",
 ).action(watchUntil);
 

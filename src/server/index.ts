@@ -22,7 +22,7 @@ import { AgentManager, QueuedMessageGoneError } from "./agent-manager.js";
 import { parseNotifyRequest } from "./agent-notify.js";
 import { HostCommandRunner, resolveHostCommands } from "./host-commands.js";
 import { ProjectManager } from "./project-manager.js";
-import { parseWatchRequest, WatchManager, type WatchMessage } from "./watches.js";
+import { parseWatchRequest, userScopeLauncher, WatchManager, type WatchMessage } from "./watches.js";
 import { StateManager } from "./state.js";
 import { dashboardCsp, IMAGE_DOCUMENT_CSP } from "./content-security.js";
 import { saveUpload, UploadError } from "./uploads.js";
@@ -126,8 +126,17 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   // The dashboard marks agents that are waiting on a watch, so tell it
   // whenever the per-agent counts change.
   let sentWatchCounts = "{}";
+  // `cmd` watches run in their own systemd scope so a restart doesn't kill
+  // them. PIROUETTE_WATCH_SCOPE=0 turns that off.
+  const watchScope = process.env.PIROUETTE_WATCH_SCOPE === "0" ? null : userScopeLauncher();
+  console.log(
+    watchScope
+      ? "[watches] cmd watches run in their own systemd user scope and survive restarts"
+      : "[watches] no systemd user instance: cmd watches die with the server",
+  );
   const watchManager: WatchManager = new WatchManager({
     stateDir,
+    scopeLauncher: watchScope,
     onChange: () => {
       const counts = watchManager.countByAgent();
       const serialised = JSON.stringify(counts);

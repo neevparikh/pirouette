@@ -4,8 +4,8 @@
  *                               merged or closed, merge conflict
  *    pru watch cmd <command>    run a command in the background; wake when
  *                               it exits
- *    pru watch until <command>  re-run a command every --every; wake when
- *                               it exits 0
+ *    pru watch until <command>  re-run a command (5s apart at first, backing
+ *                               off to --every); wake when it exits 0
  *    pru watch timer <duration> wake after a delay
  *    pru watch ls / rm <id>
  *
@@ -170,10 +170,10 @@ function describe(w: WatchRecord): string {
     case "cmd":
       return `command: ${w.command}`;
     case "until":
-      return `until \`${w.command}\` exits 0, checking every ${fmtDuration(w.everyMs ?? 0)}`;
+      return `until \`${w.command}\` exits 0, checking at least every ${fmtDuration(w.everyMs ?? 0)}`;
     case "pr": {
       const pr = /^\d+$/.test(w.pr ?? "") ? `${w.repo ? w.repo : ""}#${w.pr}` : w.pr;
-      return `PR ${pr} (${(w.prEvents ?? []).join(", ")}), checking every ${fmtDuration(w.everyMs ?? 0)}`;
+      return `PR ${pr} (${(w.prEvents ?? []).join(", ")}), checking at least every ${fmtDuration(w.everyMs ?? 0)}`;
     }
   }
 }

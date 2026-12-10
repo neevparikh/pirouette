@@ -625,6 +625,8 @@ function analyzeSimple(words: Word[]): ForegroundWait {
 function analyzeCommand(cmd: string, args: Word[]): ForegroundWait {
   const texts = args.map((a) => a.text);
   const forever = (what: string): ForegroundWait => ({ seconds: Infinity, what: [what] });
+  // `gh run watch --help` and friends print usage and exit.
+  const asksForHelp = texts.includes("--help") || texts.includes("-h");
 
   switch (cmd) {
     case "sleep": {
@@ -667,12 +669,14 @@ function analyzeCommand(cmd: string, args: Word[]): ForegroundWait {
       return remote.trim() ? analyzeSource(remote) : NONE;
     }
     case "tail":
-      return texts.some((t) => /^-[A-Za-z0-9]*[fF]/.test(t) || t.startsWith("--follow"))
+      return !asksForHelp && texts.some((t) => /^-[A-Za-z0-9]*[fF]/.test(t) || t.startsWith("--follow"))
         ? forever(code(["tail", ...texts].join(" ")))
         : NONE;
     case "watch":
+      if (asksForHelp) return NONE;
       return forever(code(["watch", ...texts].join(" ")));
     case "gh":
+      if (asksForHelp) return NONE;
       if (texts.includes("--watch") || (texts[0] === "run" && texts[1] === "watch")) {
         return forever(code(["gh", ...texts].join(" ")));
       }
@@ -685,6 +689,7 @@ function analyzeCommand(cmd: string, args: Word[]): ForegroundWait {
       }
       return NONE;
     case "kubectl":
+      if (asksForHelp) return NONE;
       if (texts.some((t) => t === "-w" || t.startsWith("--watch"))) {
         return forever(code(["kubectl", ...texts].join(" ")));
       }
@@ -744,7 +749,7 @@ export function bashWaitBlockReason(policy: BashWaitPolicy, wait: ForegroundWait
     "  - If you are waiting for something, set a watch and end your turn with a one-line status." +
       " The watch's message starts your next turn:",
     "      pru watch cmd '<command>'                  # run it in the background, wake on exit",
-    "      pru watch until '<check>' --every 30s      # wake when a cheap check first succeeds",
+    "      pru watch until '<check>'                  # wake when a cheap check first succeeds",
     "      pru watch pr <number>                      # CI, reviews, merge",
     "      pru watch timer 10m --note '<what to do next>'",
     "  - A helper you briefed with `pru send` messages you when it reports; don't sleep to check on it.",
@@ -778,7 +783,10 @@ export function bashWaitGuidance(policy: BashWaitPolicy): string | null {
     "When you would otherwise wait, do other work, or set a watch and end your turn with a one-line" +
       " status: `pru watch cmd '<command>'` runs a command in the background and wakes you when it" +
       " exits; `pru watch until '<check>'`, `pru watch pr <n>` and `pru watch timer <duration>`" +
-      " cover the rest. A helper you briefed with `pru send` messages you when it reports.",
+      " cover the rest. Inside `pru watch cmd` a command may block, and the watch fires the moment it" +
+      " exits, so prefer it to a polling `until` when something can wait for the event itself" +
+      " (`gh run watch <id>`, `tail --pid=<pid> -f /dev/null`, a `while pgrep` loop over ssh)." +
+      " A helper you briefed with `pru send` messages you when it reports.",
   ].join("\n");
 }
 

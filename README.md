@@ -644,7 +644,7 @@ or started a long job can hand the waiting to the server and end its turn:
 ```bash
 pru watch pr 123 --note "if green, mark ready for review"
 pru watch cmd 'npm run e2e' --timeout 1h
-pru watch until 'curl -sf https://staging.example.com/health' --every 30s
+pru watch until 'curl -sf https://staging.example.com/health'
 pru watch timer 2h
 ```
 
@@ -656,13 +656,24 @@ row. Until then, a chat whose turn is over but which is waiting on a watch
 has a hollow blue ring in the chat list instead of the filled dot, so you
 can tell it from one that is waiting on you. A `pr` watch fires when a check fails or all pass, on a new review or
 comment, on merge/close, or on a new merge conflict (`--on` narrows that).
+`pr` and `until` poll: their checks start 5s apart and back off to a
+tenth of the time waited so far, capped by `--every` (default 60s), so a
+short wait is noticed within seconds and a long one costs a check a
+minute. A `cmd` fires the moment its command exits, so a command that
+blocks until the event (`gh run watch <id>`, `tail --pid=<pid> -f
+/dev/null`, a `while pgrep` loop over ssh) beats polling for it.
 `pr` and `until` give up after 24h by default and say so. To wait for a
 process that is already running, don't use `until '! pgrep -f <pattern>'`:
 the watch's own `bash -c` command line contains the pattern, so it never
 fires. Bracket a character (`pgrep -f "[t]rain.py"`) or check the PID with
 `kill -0`. Every watch fires
-once. Watches live in `state/watches.json` and survive a server restart,
-except `cmd`, whose process the restart kills; the agent is told. They move
+once. Watches live in `state/watches.json` and survive a server restart.
+A `cmd` runs in its own transient scope of the user's systemd instance
+(`pirouette-watch-<id>-*.scope`), outside the service's cgroup, so the
+restart doesn't kill it and the next server reports its exit. Where there
+is no user instance (it needs linger: `sudo loginctl enable-linger
+$USER`), or with `PIROUETTE_WATCH_SCOPE=0`, the restart kills it and the
+agent is told. They move
 to the successor on handoff and are dropped when their agent is removed.
 From your own shell, pass `--agent`. The packaged `watch` skill teaches
 agents when to use it.

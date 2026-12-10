@@ -160,6 +160,20 @@ follow [SemVer](https://semver.org).
 
 ### Changed
 
+- **`until` and `pr` watches notice changes within seconds.** They used to
+  check every 60s, so a job that took a minute was reported up to a
+  minute late. Checks now start 5s apart and back off to a tenth of the
+  time waited so far, capped by `--every` (still 60s by default, and now
+  allowed down to 5s), so a watch fires at most ~10% later than what it
+  waits for. Failed checks still retry at the `--every` cap.
+- **`cmd` watches survive a server restart.** Each command runs in its
+  own transient systemd user scope, outside pirouette.service's cgroup,
+  and the next server reports its exit. Needs a systemd user instance
+  with linger; `PIROUETTE_WATCH_SCOPE=0` turns it off.
+- **The watch skill and the "Waiting" prompt point at event-driven
+  watches:** a `pru watch cmd` that blocks until the event (`gh run
+  watch`, `tail --pid`, a log `grep -m1`, a loop over ssh) fires at once,
+  where an `until` that polls for the same thing is late.
 - **The server log no longer gets a line per streamed token.** Every
   `message_update` event was logged twice (received, broadcast), which was
   ~95% of the log's lines and a synchronous write on the server's event
@@ -200,6 +214,9 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **The wait guard lets `--help` through.** `gh run watch --help`,
+  `watch -h` and the like print usage and exit; they were refused as
+  commands that wait forever.
 - **`pru launch` uses the host's default thinking level.** It passed
   `--thinking off` unless told otherwise, so agents launched from the CLI
   (including by other agents) ran with thinking off whatever

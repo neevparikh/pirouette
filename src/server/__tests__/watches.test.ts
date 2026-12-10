@@ -9,9 +9,12 @@ import {
   evaluatePr,
   parseDuration,
   parseWatchRequest,
+  pollDelayMs,
   prBaseline,
+  userScopeLauncher,
   WatchManager,
   type CommandRunner,
+  type ScopeLauncher,
   type PrSnapshot,
   type WatchMessage,
   type WatchRequest,
@@ -45,7 +48,13 @@ function req(over: Partial<WatchRequest>): WatchRequest {
 }
 
 async function setup(
-  opts: { run?: CommandRunner; deliverFails?: number; agents?: string[]; onChange?: () => void } = {},
+  opts: {
+    run?: CommandRunner;
+    deliverFails?: number;
+    agents?: string[];
+    onChange?: () => void;
+    scopeLauncher?: ScopeLauncher;
+  } = {},
 ) {
   const stateDir = await mkdtemp(path.join(tmpdir(), "pru-watch-"));
   const delivered: Array<{ agentId: string; msg: WatchMessage }> = [];
@@ -55,6 +64,7 @@ async function setup(
     new WatchManager({
       stateDir,
       run: opts.run,
+      scopeLauncher: opts.scopeLauncher,
       onChange: opts.onChange,
       retryMs: 20,
       agentExists: (id) => agents.has(id),
@@ -186,6 +196,40 @@ describe("evaluatePr", () => {
     // A conflict that was already there when the watch was set isn't news.
     const conflicted = { ...base, mergeable: "CONFLICTING" };
     expect(evaluatePr(conflicted, prBaseline(conflicted), all)).toBeNull();
+  });
+});
+
+describe("pollDelayMs", () => {
+  const at = (waitedMs: number, everyMs: number | null = 60_000) =>
+    pollDelayMs({ createdAt: new Date(0).toISOString(), everyMs }, waitedMs);
+
+  it("checks every 5s at first, then a tenth of the wait so far, up to --every", () => {
+    expect(at(0)).toBe(5_000);
+    expect(at(30_000)).toBe(5_000);
+    expect(at(120_000)).toBe(12_000);
+    expect(at(300_000)).toBe(30_000);
+    expect(at(600_000)).toBe(60_000);
+    expect(at(86_400_000)).toBe(60_000);
+    expect(at(300_000, 20_000)).toBe(20_000);
+  });
+
+  it("never waits longer than --every, even below the 5s start", () => {
+    expect(at(0, 10)).toBe(10);
+    expect(at(0, null)).toBe(5_000);
+  });
+});
+
+describe("userScopeLauncher", () => {
+  it("is null without a systemd user instance", () => {
+    expect(userScopeLauncher(() => false)).toBeNull();
+  });
+
+  it("runs each command in its own transient user scope", () => {
+    const launch = userScopeLauncher(() => true)!;
+    const { argv } = launch("w7");
+    expect(argv.slice(0, 5)).toEqual(["systemd-run", "--user", "--scope", "--collect", "--quiet"]);
+    expect(argv[5]).toMatch(/^--unit=pirouette-watch-w7-[0-9a-z]+$/);
+    expect(argv.at(-1)).toBe("--");
   });
 });
 
@@ -366,6 +410,33 @@ describe("WatchManager", () => {
     expect(next.id).toBe("w2");
     await second.stop();
   });
+
+  it("starts a cmd watch through the scope launcher", async () => {
+    const scopeLauncher: ScopeLauncher = () => ({ argv: ["env", "IN_SCOPE=yes"], env: { EXTRA: "set" } });
+    const { delivered, make, stateDir } = await setup({ scopeLauncher });
+    const wm = make();
+    await wm.create("aaaa0001", req({ kind: "cmd", command: 'echo "scope=$IN_SCOPE extra=$EXTRA"; exit 2', cwd: stateDir }));
+    await until(() => delivered.length === 1);
+    expect(delivered[0].msg.body).toContain("Command exited with code 2");
+    expect(delivered[0].msg.body).toContain("scope=yes extra=set");
+    await wm.stop();
+  });
+
+  it("reports a command that outlived the server that started it", async () => {
+    const { delivered, make, stateDir } = await setup();
+    const first = make();
+    await first.create("aaaa0001", req({ kind: "cmd", command: "sleep 0.3; echo finished; exit 5", cwd: stateDir }));
+    // A restart: this server goes away while the command keeps running.
+    await first.stop();
+    await first.flush();
+    expect(delivered).toHaveLength(0);
+    const second = make();
+    await second.start();
+    await until(() => delivered.length === 1, 10_000);
+    expect(delivered[0].msg.body).toContain("Command exited with code 5");
+    expect(delivered[0].msg.body).toContain("finished");
+    await second.stop();
+  }, 15_000);
 
   it("tells the agent when a restart killed its command", async () => {
     const { delivered, make, stateDir } = await setup();
