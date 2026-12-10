@@ -11,9 +11,13 @@ import {
   parseWatchRequest,
   pollDelayMs,
   prBaseline,
+  prEventsUnsupported,
+  prListenArgs,
   userScopeLauncher,
   WatchManager,
   type CommandRunner,
+  type PrListen,
+  type PrListenHandlers,
   type ScopeLauncher,
   type PrSnapshot,
   type WatchMessage,
@@ -54,6 +58,7 @@ async function setup(
     agents?: string[];
     onChange?: () => void;
     scopeLauncher?: ScopeLauncher;
+    prListen?: PrListen;
   } = {},
 ) {
   const stateDir = await mkdtemp(path.join(tmpdir(), "pru-watch-"));
@@ -65,6 +70,7 @@ async function setup(
       stateDir,
       run: opts.run,
       scopeLauncher: opts.scopeLauncher,
+      prListen: opts.prListen,
       onChange: opts.onChange,
       retryMs: 20,
       agentExists: (id) => agents.has(id),
@@ -219,6 +225,28 @@ describe("pollDelayMs", () => {
   });
 });
 
+describe("prListenArgs", () => {
+  it("listens to the event types behind the watch's --on events, for up to the timeout", () => {
+    expect(prListenArgs("https://github.com/o/r/pull/3", ["merged", "reviews"], 90_500)).toEqual([
+      "event",
+      "listen",
+      "--resource",
+      "https://github.com/o/r/pull/3",
+      "--event",
+      "com.github.pull_request.state.changed.v1,com.github.pull_request.review.submitted.v1",
+      "--follow",
+      "--timeout",
+      "91s",
+    ]);
+  });
+
+  it("recognises a gh or account without event subscriptions", () => {
+    expect(prEventsUnsupported('unknown command "event" for "gh"')).toBe(true);
+    expect(prEventsUnsupported("Event subscriptions are in preview and not enabled for this account")).toBe(true);
+    expect(prEventsUnsupported("error connecting to api.github.com")).toBe(false);
+  });
+});
+
 describe("userScopeLauncher", () => {
   it("is null without a systemd user instance", () => {
     expect(userScopeLauncher(() => false)).toBeNull();
@@ -344,6 +372,105 @@ describe("WatchManager", () => {
     const w = await wm.create("aaaa0001", req({ kind: "pr", pr: "8", everyMs: 10_000 }));
     expect(w.firedSummary).toBe("PR #8 all 1 check passed.");
     await until(() => delivered.length === 1);
+    await wm.stop();
+  });
+
+  describe("PR events", () => {
+    const pending: PrSnapshot = {
+      number: 5,
+      url: "https://github.com/o/r/pull/5",
+      state: "OPEN",
+      statusCheckRollup: [{ __typename: "CheckRun", name: "t", status: "IN_PROGRESS", conclusion: null }],
+    };
+    const passed: PrSnapshot = {
+      ...pending,
+      statusCheckRollup: [{ __typename: "CheckRun", name: "t", status: "COMPLETED", conclusion: "SUCCESS" }],
+    };
+
+    function fakeListener() {
+      const started: Array<{ args: string[]; h: PrListenHandlers; killed: boolean }> = [];
+      const prListen: PrListen = (args, _cwd, h) => {
+        const entry = { args, h, killed: false };
+        started.push(entry);
+        return { kill: () => (entry.killed = true) };
+      };
+      return { started, prListen };
+    }
+
+    it("checks the PR as soon as an event arrives, and stops listening once fired", async () => {
+      let snap = pending;
+      let polls = 0;
+      const run: CommandRunner = async () => {
+        polls++;
+        return { code: 0, signal: null, output: JSON.stringify(snap), timedOut: false };
+      };
+      const { started, prListen } = fakeListener();
+      const { delivered, make } = await setup({ run, prListen });
+      const wm = make();
+      // A long --every: only events can make it fire in time.
+      await wm.create("aaaa0001", req({ kind: "pr", pr: "5", everyMs: 600_000, prEvents: ["checks"] }));
+      expect(started).toHaveLength(1);
+      expect(started[0].args).toContain("https://github.com/o/r/pull/5");
+      expect(started[0].args).toContain("com.github.pull_request.check_suite.status.changed.v1");
+      // Attaching triggers a read of the current state.
+      started[0].h.onAttached();
+      await until(() => polls === 2);
+      expect(delivered).toHaveLength(0);
+      snap = passed;
+      started[0].h.onEvent('{"type":"com.github.pull_request.check_suite.status.changed.v1"}');
+      await until(() => delivered.length === 1);
+      expect(delivered[0].msg.body).toContain("all 1 check passed");
+      expect(started[0].killed).toBe(true);
+      await wm.stop();
+    });
+
+    it("falls back to polling for good when events aren't available", async () => {
+      let snap = pending;
+      const run: CommandRunner = async () => ({ code: 0, signal: null, output: JSON.stringify(snap), timedOut: false });
+      const { started, prListen } = fakeListener();
+      const { delivered, make } = await setup({ run, prListen });
+      const wm = make();
+      await wm.create("aaaa0001", req({ kind: "pr", pr: "5", everyMs: 20, prEvents: ["checks"] }));
+      started[0].h.onExit(1, "unknown command \"event\" for \"gh\"\n");
+      snap = passed;
+      await until(() => delivered.length === 1);
+      // No second listener, for this watch or a new one.
+      snap = pending;
+      await wm.create("aaaa0001", req({ kind: "pr", pr: "5", everyMs: 20, prEvents: ["checks"] }));
+      await sleep(60);
+      expect(started).toHaveLength(1);
+      await wm.stop();
+    });
+
+    it("listens again after an attached stream ends", async () => {
+      const run: CommandRunner = async () => ({ code: 0, signal: null, output: JSON.stringify(pending), timedOut: false });
+      const { started, prListen } = fakeListener();
+      const { make } = await setup({ run, prListen });
+      const wm = make();
+      const w = await wm.create("aaaa0001", req({ kind: "pr", pr: "5", everyMs: 20, prEvents: ["checks"] }));
+      started[0].h.onAttached();
+      started[0].h.onExit(8, "Timed out waiting for events.\n");
+      // RELISTEN_DELAY_MS is 5s; the next poll after it starts a new listener.
+      await until(() => started.length === 2, 8_000);
+      wm.cancel(w.id);
+      expect(started[1].killed).toBe(true);
+      await wm.stop();
+    }, 12_000);
+  });
+
+  it("reads the PR from stdout, ignoring hints gh prints on stderr", async () => {
+    const snap: PrSnapshot = { number: 9, state: "MERGED" };
+    const run: CommandRunner = async () => ({
+      code: 0,
+      signal: null,
+      output: `hint: use gh event listen instead of polling\n${JSON.stringify(snap)}`,
+      stdout: JSON.stringify(snap),
+      timedOut: false,
+    });
+    const { make } = await setup({ run });
+    const wm = make();
+    const w = await wm.create("aaaa0001", req({ kind: "pr", pr: "9", prEvents: ["merged"] }));
+    expect(w.firedSummary).toBe("PR #9 was merged.");
     await wm.stop();
   });
 

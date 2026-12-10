@@ -166,6 +166,14 @@ follow [SemVer](https://semver.org).
   time waited so far, capped by `--every` (still 60s by default, and now
   allowed down to 5s), so a watch fires at most ~10% later than what it
   waits for. Failed checks still retry at the `--every` cap.
+- **`pr` watches react to GitHub events.** Where the account has event
+  subscriptions, the server runs `gh event listen --follow` for each PR
+  watch and checks the PR as soon as a review, state change, merge
+  conflict or finished check suite arrives, so the watch fires within
+  seconds. Polling continues at the `--every` cap as a fallback (new
+  comments have no event). A `gh` or account without the feature is
+  detected from the listener's error and the server goes back to polling
+  only; `PIROUETTE_PR_EVENTS=0` turns it off.
 - **`cmd` watches survive a server restart.** Each command runs in its
   own transient systemd user scope, outside pirouette.service's cgroup,
   and the next server reports its exit. Needs a systemd user instance
@@ -214,6 +222,10 @@ follow [SemVer](https://semver.org).
 
 ### Fixed
 
+- **`pr` watches no longer trip over `gh` hints.** Recent `gh` versions
+  print a `hint:` on stderr after `gh pr view --json`; the watch parsed
+  stdout and stderr together, so the read failed as "not JSON" and the
+  watch could give up. It now parses stdout only.
 - **The wait guard lets `--help` through.** `gh run watch --help`,
   `watch -h` and the like print usage and exit; they were refused as
   commands that wait forever.

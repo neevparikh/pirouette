@@ -36,6 +36,10 @@ compacted.
   when you set it, it fires right away. `--on checks,reviews,merged,conflict`
   narrows it. Inline review comments aren't in the message, only the
   review that contains them, so read them with `gh` when one arrives.
+  Where the GitHub account has event subscriptions (`gh event listen`),
+  the server also listens for the PR's events, so a review, merge,
+  conflict or finished CI workflow wakes you within seconds; new
+  comments are still found by polling.
 - **`cmd '<command>'`** runs the command in the background, in the
   current directory, and fires when it exits. The message has the exit
   code, the last 40 lines of output, and the path to the full log.

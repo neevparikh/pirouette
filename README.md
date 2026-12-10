@@ -662,6 +662,11 @@ short wait is noticed within seconds and a long one costs a check a
 minute. A `cmd` fires the moment its command exits, so a command that
 blocks until the event (`gh run watch <id>`, `tail --pid=<pid> -f
 /dev/null`, a `while pgrep` loop over ssh) beats polling for it.
+A `pr` watch also runs `gh event listen` on the PR where the account has
+GitHub's event subscriptions (a preview): a submitted review, a state
+change, a merge conflict or a finished check suite triggers a check at
+once, and polling drops to the `--every` cap as a fallback (comments have
+no event). Without them, or with `PIROUETTE_PR_EVENTS=0`, it only polls.
 `pr` and `until` give up after 24h by default and say so. To wait for a
 process that is already running, don't use `until '! pgrep -f <pattern>'`:
 the watch's own `bash -c` command line contains the pattern, so it never

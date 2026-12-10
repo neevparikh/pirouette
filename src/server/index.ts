@@ -22,7 +22,13 @@ import { AgentManager, QueuedMessageGoneError } from "./agent-manager.js";
 import { parseNotifyRequest } from "./agent-notify.js";
 import { HostCommandRunner, resolveHostCommands } from "./host-commands.js";
 import { ProjectManager } from "./project-manager.js";
-import { parseWatchRequest, userScopeLauncher, WatchManager, type WatchMessage } from "./watches.js";
+import {
+  parseWatchRequest,
+  spawnPrListener,
+  userScopeLauncher,
+  WatchManager,
+  type WatchMessage,
+} from "./watches.js";
 import { StateManager } from "./state.js";
 import { dashboardCsp, IMAGE_DOCUMENT_CSP } from "./content-security.js";
 import { saveUpload, UploadError } from "./uploads.js";
@@ -137,6 +143,9 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   const watchManager: WatchManager = new WatchManager({
     stateDir,
     scopeLauncher: watchScope,
+    // PR watches also listen for GitHub's push events (`gh event listen`)
+    // where the account has them. PIROUETTE_PR_EVENTS=0 turns that off.
+    prListen: process.env.PIROUETTE_PR_EVENTS === "0" ? null : spawnPrListener,
     onChange: () => {
       const counts = watchManager.countByAgent();
       const serialised = JSON.stringify(counts);
