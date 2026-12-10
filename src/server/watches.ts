@@ -11,8 +11,20 @@
  *    - `timer`  fire after a delay ("check back in 2h").
  *    - `cmd`    run a shell command in the background; fire when it exits,
  *               with the exit code and the tail of its output.
- *    - `until`  re-run a shell command every N seconds; fire the first time
- *               it exits 0.
+ *    - `until`  re-run a shell command until it exits 0; fire the first
+ *               time it does.
+ *
+ *  `until` and `pr` poll, so they notice a change only at the next check.
+ *  Checks start a few seconds apart and back off as the wait goes on
+ *  (`pollDelayMs`): a job that takes a minute is noticed within seconds,
+ *  not up to a minute late, and a day-long wait still costs a check a
+ *  minute. `--every` caps the gap.
+ *
+ *  A `pr` watch also listens for GitHub's push events on the PR (`gh event
+ *  listen`, `PrListen`) where the account has them: a review, a state
+ *  change, a merge conflict or a finished check suite triggers a check
+ *  right away, and the polls drop to the `--every` cap as a fallback (for
+ *  comments, which have no event, and for status contexts).
  *    - `pr`     poll a GitHub PR with `gh`; fire when its checks finish (or
  *               one fails), a review or comment lands, it's merged or
  *               closed, or it picks up a merge conflict.
@@ -22,12 +34,15 @@
  *  left waiting on something that will never come.
  *
  *  Watches persist in `<stateDir>/watches.json`, so `timer`, `until` and
- *  `pr` carry on across a server restart. A `cmd` doesn't: the restart
- *  kills the process (it's in the service's cgroup), so on boot the agent
- *  is told its command was killed, with whatever output it had produced.
+ *  `pr` carry on across a server restart. A `cmd` does too where the host
+ *  has a systemd user instance: the command runs in its own transient
+ *  scope (`userScopeLauncher`), outside pirouette.service's cgroup, which
+ *  systemd kills on restart. The next server adopts it and reports its
+ *  exit. Without one, a restart kills the command, and on boot the agent
+ *  is told so, with whatever output it had produced.
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -79,6 +94,9 @@ export interface Watch {
   repo: string | null;
   prEvents: PrEvent[] | null;
   prBaseline: PrBaseline | null;
+  /** The PR's URL, from the first poll, for `gh event listen`. Missing on
+   *  watches saved before PR events existed (filled in by the next poll). */
+  prUrl?: string | null;
   /** PID of a running `cmd` (the wrapper shell's process group). */
   pid: number | null;
   /** Consecutive failures of a poll (`gh` erroring, ...). */
@@ -145,9 +163,18 @@ export interface WatchMessage {
 
 export const MAX_WATCH_MS = 30 * 24 * 60 * 60 * 1000;
 export const DEFAULT_POLL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
-export const MIN_EVERY_MS = 10_000;
+export const MIN_EVERY_MS = 5_000;
+/** `--every` is the longest gap between checks; see `pollDelayMs`. */
 export const DEFAULT_UNTIL_EVERY_MS = 60_000;
 export const DEFAULT_PR_EVERY_MS = 60_000;
+/** The first checks of an `until` / `pr` watch are this far apart... */
+export const FIRST_POLL_DELAY_MS = 5_000;
+/** ...and later ones a tenth of the time waited so far, up to `--every`.
+ *  So a watch fires at most ~10% (or 5s) later than the thing it waits for. */
+export const POLL_BACKOFF_FRACTION = 0.1;
+/** How often a server checks on a `cmd` it didn't start (one a previous
+ *  server started, or an adopted bash call), by its pid. */
+export const ADOPTED_PID_CHECK_MS = 5_000;
 /** A single `until` / `gh` invocation gets this long before it's killed. */
 export const POLL_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 /** Give up on a poll after this many failures in a row, and tell the agent. */
@@ -214,6 +241,105 @@ export function formatDuration(ms: number): string {
   if (s && !d) parts.push(`${s}s`);
   return parts.slice(0, 2).join(" ") || "0s";
 }
+
+/** Delay before the next check of an `until` / `pr` watch: 5s at first,
+ *  then a tenth of the time it has waited so far, never more than its
+ *  `everyMs` (and never less, if `everyMs` is below the 5s start). */
+export function pollDelayMs(w: Pick<Watch, "createdAt" | "everyMs">, now: number): number {
+  const cap = w.everyMs ?? DEFAULT_UNTIL_EVERY_MS;
+  const waited = Math.max(0, now - Date.parse(w.createdAt));
+  return Math.min(cap, Math.max(FIRST_POLL_DELAY_MS, Math.round(waited * POLL_BACKOFF_FRACTION)));
+}
+
+// ---------------------------------------------------------------------------
+// PR push events (`gh event listen`)
+
+/** The GitHub event types that can satisfy each `--on` event. New comments
+ *  have none; the fallback poll finds them. */
+export const PR_EVENT_TYPES: Record<PrEvent, readonly string[]> = {
+  checks: ["com.github.pull_request.check_suite.status.changed.v1"],
+  reviews: ["com.github.pull_request.review.submitted.v1"],
+  merged: ["com.github.pull_request.state.changed.v1"],
+  conflict: ["com.github.pull_request.merge_conflict.v1"],
+};
+/** Event subscriptions expire after 24h; re-listen before that. */
+export const MAX_LISTEN_MS = 23 * 60 * 60 * 1000;
+/** Wait this long before listening again after a listener that was
+ *  attached exits (stream broke, `--timeout` reached). */
+export const RELISTEN_DELAY_MS = 5_000;
+
+/** `gh event listen` arguments for a PR watch. */
+export function prListenArgs(url: string, events: readonly PrEvent[], timeoutMs: number): string[] {
+  const types = [...new Set(events.flatMap((e) => PR_EVENT_TYPES[e]))];
+  return [
+    "event",
+    "listen",
+    "--resource",
+    url,
+    "--event",
+    types.join(","),
+    "--follow",
+    "--timeout",
+    `${Math.max(1, Math.ceil(timeoutMs / 1000))}s`,
+  ];
+}
+
+/** Output of a listener that can never work here: a `gh` without `event`,
+ *  or an account without event subscriptions. Stops trying for good. */
+export function prEventsUnsupported(output: string): boolean {
+  return /unknown command|not enabled|not available|preview|HTTP 40[34]/i.test(output);
+}
+
+export interface PrListenHandlers {
+  /** The event stream is attached; anything later will be delivered. */
+  onAttached: () => void;
+  /** One event (a line of JSON). */
+  onEvent: (line: string) => void;
+  /** The listener exited, with the end of its stderr. */
+  onExit: (code: number | null, output: string) => void;
+}
+export interface PrListener {
+  kill(): void;
+}
+/** Start a `gh event listen` for a PR watch. */
+export type PrListen = (args: string[], cwd: string | null, handlers: PrListenHandlers) => PrListener;
+
+/** The real `gh event listen`: events are lines on stdout, status messages
+ *  ("Listening for events.") on stderr. */
+export const spawnPrListener: PrListen = (args, cwd, handlers) => {
+  const child = spawn("gh", args, { cwd: cwd ?? undefined, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  let stderr = "";
+  let attached = false;
+  const lines = (onLine: (line: string) => void) => {
+    let buf = "";
+    return (d: Buffer) => {
+      buf += d.toString("utf8");
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (line) onLine(line);
+      }
+    };
+  };
+  child.stdout?.on(
+    "data",
+    lines((line) => handlers.onEvent(line)),
+  );
+  child.stderr?.on(
+    "data",
+    lines((line) => {
+      if (stderr.length < 8192) stderr += `${line}\n`;
+      if (!attached && /^Listening for events/i.test(line)) {
+        attached = true;
+        handlers.onAttached();
+      }
+    }),
+  );
+  child.on("error", (err) => handlers.onExit(null, `${stderr}${err.message}`));
+  child.on("close", (code) => handlers.onExit(code, stderr));
+  return { kill: () => killGroup(child.pid) };
+};
 
 // ---------------------------------------------------------------------------
 // Request validation
@@ -585,6 +711,9 @@ export interface CommandResult {
   code: number | null;
   signal: string | null;
   output: string;
+  /** Stdout alone, for parsing: `gh` prints hints on stderr even with
+   *  `--json`. Absent: use `output`. */
+  stdout?: string;
   timedOut: boolean;
 }
 
@@ -606,11 +735,15 @@ export const runCommand: CommandRunner = (command, args, cwd, timeoutMs) =>
         ? spawn("bash", ["-c", command], { cwd: cwd ?? undefined, detached: true, stdio: ["ignore", "pipe", "pipe"] })
         : spawn(command, args, { cwd: cwd ?? undefined, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
+    let stdout = "";
     let timedOut = false;
     const onData = (d: Buffer) => {
       if (output.length < OUTPUT_CAP) output += d.toString("utf8");
     };
-    child.stdout?.on("data", onData);
+    child.stdout?.on("data", (d: Buffer) => {
+      onData(d);
+      if (stdout.length < OUTPUT_CAP) stdout += d.toString("utf8");
+    });
     child.stderr?.on("data", onData);
     const timer = setTimeout(() => {
       timedOut = true;
@@ -622,7 +755,7 @@ export const runCommand: CommandRunner = (command, args, cwd, timeoutMs) =>
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
-      resolve({ code, signal, output, timedOut });
+      resolve({ code, signal, output, stdout, timedOut });
     });
   });
 
@@ -636,6 +769,48 @@ function killGroup(pid: number | undefined | null, signal: NodeJS.Signals = "SIG
     } catch {
       // already gone
     }
+  }
+}
+
+/** Prefix for a `cmd` watch's argv (and env to add) that runs it in its own
+ *  systemd scope. */
+export type ScopeLauncher = (watchId: string) => { argv: string[]; env: Record<string, string> };
+
+/** A launcher that puts each `cmd` watch in a transient scope of the
+ *  user's systemd instance (`pirouette-watch-<id>-<time>.scope`), outside
+ *  pirouette.service's cgroup, so a restart of the service doesn't kill
+ *  it. The same mechanism as `systemd-run --user --scope` by hand. Null
+ *  when there's no user instance to talk to (no systemd, or no linger),
+ *  and the caller should run commands as plain children. */
+export function userScopeLauncher(
+  probe: (env: NodeJS.ProcessEnv) => boolean = probeUserManager,
+): ScopeLauncher | null {
+  const env: Record<string, string> = {};
+  if (!process.env.XDG_RUNTIME_DIR && typeof process.getuid === "function") {
+    env.XDG_RUNTIME_DIR = `/run/user/${process.getuid()}`;
+  }
+  if (!probe({ ...process.env, ...env })) return null;
+  return (watchId) => ({
+    argv: [
+      "systemd-run",
+      "--user",
+      "--scope",
+      "--collect",
+      "--quiet",
+      `--unit=pirouette-watch-${watchId}-${Date.now().toString(36)}`,
+      "--",
+    ],
+    env,
+  });
+}
+
+function probeUserManager(env: NodeJS.ProcessEnv): boolean {
+  try {
+    execFileSync("systemctl", ["--user", "show-environment"], { env, stdio: "ignore", timeout: 5_000 });
+    execFileSync("sh", ["-c", "command -v systemd-run"], { env, stdio: "ignore", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -664,6 +839,12 @@ export interface WatchManagerDeps {
    *  delivered, cancelled, moved to another agent). */
   onChange?: () => void;
   run?: CommandRunner;
+  /** Wraps each `cmd` watch's command so it outlives a server restart;
+   *  see `userScopeLauncher`. Absent: commands are plain children. */
+  scopeLauncher?: ScopeLauncher | null;
+  /** Listens for a PR watch's push events (`spawnPrListener`). Absent:
+   *  PR watches only poll. */
+  prListen?: PrListen | null;
   now?: () => number;
   /** Delay between delivery retries. */
   retryMs?: number;
@@ -682,6 +863,15 @@ export class WatchManager {
   private children = new Set<string>();
   /** Polls in flight, so a slow `gh` isn't run twice at once. */
   private polling = new Set<string>();
+  /** Watches that got an event while a poll was in flight: that poll may
+   *  have read the PR from before it, so poll again when it's done. */
+  private repoll = new Set<string>();
+  /** Running `gh event listen` per PR watch, and whether it's attached. */
+  private listeners = new Map<string, { proc: PrListener; attached: boolean }>();
+  /** Don't start a PR watch's listener again before this time. */
+  private listenAfter = new Map<string, number>();
+  /** Set once a listener showed that PR events can't work here. */
+  private prEventsOff = false;
   private saveChain: Promise<void> = Promise.resolve();
   private stopped = false;
   private readonly run: CommandRunner;
@@ -732,12 +922,14 @@ export class WatchManager {
     if (this.watches.size) console.log(`[watches] resumed ${this.watches.size} watch(es)`);
   }
 
-  /** Stop timers. Running cmd processes are left alone: a restart kills
-   *  them anyway, and the next boot reports it. */
+  /** Stop timers. Running cmd processes are left alone: the next boot
+   *  adopts the ones that survive (in their own scope) and reports the
+   *  ones the restart killed. */
   async stop(): Promise<void> {
     this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    for (const id of [...this.listeners.keys()]) this.stopListening(id);
     await this.saveChain;
   }
 
@@ -810,6 +1002,7 @@ export class WatchManager {
     if (w.kind === "pr") {
       firstPoll = await this.fetchPr(w); // throws with gh's message
       w.prBaseline = prBaseline(firstPoll);
+      w.prUrl = firstPoll.url ?? null;
     }
 
     w.id = `w${this.nextId++}`;
@@ -823,7 +1016,8 @@ export class WatchManager {
       }
     }
     this.save();
-    if (w.kind !== "cmd") this.schedule(w, w.kind === "timer" ? deadlineMs! - now : w.everyMs!);
+    if (w.kind === "pr") this.listen(w);
+    if (w.kind !== "cmd") this.schedule(w, w.kind === "timer" ? deadlineMs! - now : this.nextPollDelay(w));
     else if (w.deadline) this.schedule(w, Date.parse(w.deadline) - now);
     return { ...w };
   }
@@ -870,7 +1064,7 @@ export class WatchManager {
         this.finishCommand(cur, code, signal);
       });
     } else {
-      this.schedule(w, 15_000);
+      this.schedule(w, ADOPTED_PID_CHECK_MS);
     }
     this.save();
     console.log(`[watches] ${w.id} adopted backgrounded bash command (pid ${w.pid}) for ${agentId}`);
@@ -884,6 +1078,7 @@ export class WatchManager {
     this.clearTimer(id);
     if (w.kind === "cmd" && w.pid && !w.firedText) killGroup(w.pid);
     this.children.delete(id);
+    this.stopListening(id);
     this.watches.delete(id);
     this.save();
     return true;
@@ -975,7 +1170,10 @@ export class WatchManager {
   }
 
   private async poll(w: Watch): Promise<void> {
-    if (this.polling.has(w.id)) return;
+    if (this.polling.has(w.id)) {
+      this.repoll.add(w.id);
+      return;
+    }
     this.polling.add(w.id);
     try {
       if (w.kind === "until") {
@@ -1008,16 +1206,93 @@ export class WatchManager {
         }
         if (!this.watches.has(w.id)) return;
         w.pollFailures = 0;
+        if (!w.prUrl && snap.url) w.prUrl = snap.url;
         const hit = evaluatePr(snap, w.prBaseline ?? prBaseline({}), w.prEvents ?? PR_EVENTS);
         if (hit) {
           this.fire(w, hit.summary, hit.details);
           return;
         }
+        this.listen(w);
       }
-      this.schedule(w, w.everyMs ?? DEFAULT_UNTIL_EVERY_MS);
+      this.schedule(w, this.nextPollDelay(w));
     } finally {
       this.polling.delete(w.id);
+      if (this.repoll.delete(w.id) && this.watches.get(w.id)?.firedText === null) this.schedule(w, 0);
     }
+  }
+
+  /** Backoff polling, or the `--every` cap for a PR watch whose events are
+   *  coming in: the poll is then only a fallback. */
+  private nextPollDelay(w: Watch): number {
+    if (this.listeners.get(w.id)?.attached) return w.everyMs ?? DEFAULT_PR_EVERY_MS;
+    return pollDelayMs(w, this.now());
+  }
+
+  // ---- PR events ---------------------------------------------------------
+
+  /** Start listening for a PR watch's events, unless it already is, can't
+   *  (no listener, no URL, events unsupported) or recently failed to. */
+  private listen(w: Watch): void {
+    const listen = this.deps.prListen;
+    if (!listen || this.prEventsOff || this.stopped || !w.prUrl || w.firedText !== null) return;
+    if (this.listeners.has(w.id)) return;
+    const now = this.now();
+    if (now < (this.listenAfter.get(w.id) ?? 0)) return;
+    const deadline = w.deadline ? Date.parse(w.deadline) : now + MAX_LISTEN_MS;
+    const timeoutMs = Math.min(MAX_LISTEN_MS, deadline - now);
+    if (timeoutMs <= 0) return;
+    const args = prListenArgs(w.prUrl, w.prEvents ?? PR_EVENTS, timeoutMs);
+    const entry: { proc: PrListener; attached: boolean } = { proc: { kill: () => {} }, attached: false };
+    this.listeners.set(w.id, entry);
+    const current = () => this.listeners.get(w.id) === entry && this.watches.get(w.id)?.firedText === null;
+    entry.proc = listen(args, w.cwd, {
+      onAttached: () => {
+        if (!current()) return;
+        entry.attached = true;
+        console.log(`[watches] ${w.id} listening for events on ${w.prUrl}`);
+        // Events from before this point aren't replayed: read the PR now.
+        this.pollSoon(w.id);
+      },
+      onEvent: () => {
+        if (current()) this.pollSoon(w.id);
+      },
+      onExit: (code, output) => {
+        if (this.listeners.get(w.id) !== entry) return;
+        this.listeners.delete(w.id);
+        if (!entry.attached && prEventsUnsupported(output)) {
+          this.prEventsOff = true;
+          console.warn(`[watches] PR events unavailable, polling only: ${tailOutput(output)}`);
+          return;
+        }
+        // An attached stream that ends (timeout, broken) is re-opened soon;
+        // one that never attached waits a full poll interval.
+        const wait = entry.attached ? RELISTEN_DELAY_MS : (w.everyMs ?? DEFAULT_PR_EVERY_MS);
+        this.listenAfter.set(w.id, this.now() + wait);
+        if (!entry.attached) console.warn(`[watches] ${w.id} gh event listen exited ${code}: ${tailOutput(output)}`);
+        // Back to backoff polling until it's listening again.
+        const cur = this.watches.get(w.id);
+        if (cur && cur.firedText === null && !this.polling.has(w.id)) this.schedule(cur, Math.min(wait, this.nextPollDelay(cur)));
+      },
+    });
+  }
+
+  private stopListening(id: string): void {
+    const entry = this.listeners.get(id);
+    this.listeners.delete(id);
+    this.listenAfter.delete(id);
+    entry?.proc.kill();
+  }
+
+  /** Check a watch now (an event came in), or right after the poll that's
+   *  already running. */
+  private pollSoon(id: string): void {
+    const w = this.watches.get(id);
+    if (!w || w.firedText !== null || this.stopped) return;
+    if (this.polling.has(id)) {
+      this.repoll.add(id);
+      return;
+    }
+    this.schedule(w, 0);
   }
 
   private pollFailed(w: Watch, reason: string): void {
@@ -1028,6 +1303,7 @@ export class WatchManager {
       return;
     }
     this.save();
+    // Back off fully after a failure: a broken check needn't be retried fast.
     this.schedule(w, w.everyMs ?? DEFAULT_UNTIL_EVERY_MS);
   }
 
@@ -1039,9 +1315,9 @@ export class WatchManager {
       throw new Error(`gh ${args.join(" ")} failed: ${tailOutput(r.output) || `exit ${r.code}`}`);
     }
     try {
-      return JSON.parse(r.output) as PrSnapshot;
+      return JSON.parse(r.stdout ?? r.output) as PrSnapshot;
     } catch {
-      throw new Error(`gh returned something that isn't JSON: ${truncate(r.output, 200)}`);
+      throw new Error(`gh returned something that isn't JSON: ${truncate(r.stdout ?? r.output, 200)}`);
     }
   }
 
@@ -1055,8 +1331,15 @@ export class WatchManager {
     // restarts while the command keeps going (dev setups without
     // systemd) can still tell how it ended.
     const wrapper = 'bash -c "$1"; code=$?; echo "$code" > "$2"; exit "$code"';
-    const child = spawn("bash", ["-c", wrapper, "pru-watch", w.command!, this.exitPath(w.id)], {
+    const argv = ["bash", "-c", wrapper, "pru-watch", w.command!, this.exitPath(w.id)];
+    // In its own systemd scope where there is one, so a server restart
+    // doesn't kill it. `systemd-run --scope` execs the command, so the pid
+    // (and process group) is still the wrapper's.
+    const scope = this.deps.scopeLauncher?.(w.id);
+    const [file, ...args] = scope ? [...scope.argv, ...argv] : argv;
+    const child = spawn(file, args, {
       cwd: w.cwd ?? undefined,
+      env: scope ? { ...process.env, ...scope.env } : undefined,
       detached: true,
       stdio: ["ignore", fd, fd],
     });
@@ -1070,6 +1353,8 @@ export class WatchManager {
     });
     child.on("exit", (code, signal) => {
       this.children.delete(w.id);
+      // After stop() the next server owns the watch (and reads the exit file).
+      if (this.stopped) return;
       const cur = this.watches.get(w.id);
       if (!cur || cur.firedText !== null) return;
       this.finishCommand(cur, code, signal);
@@ -1131,7 +1416,11 @@ export class WatchManager {
     }
     // Still running: check again later (adopted processes need polling;
     // our own children report through the exit handler).
-    const next = this.children.has(w.id) ? (deadline !== null ? deadline - now : MAX_TIMEOUT_CHUNK_MS) : 15_000;
+    const next = this.children.has(w.id)
+      ? deadline !== null
+        ? deadline - now
+        : MAX_TIMEOUT_CHUNK_MS
+      : ADOPTED_PID_CHECK_MS;
     this.schedule(w, deadline !== null ? Math.min(next, deadline - now) : next);
   }
 
@@ -1147,6 +1436,7 @@ export class WatchManager {
 
   private fire(w: Watch, summary: string, details: string): void {
     this.clearTimer(w.id);
+    this.stopListening(w.id);
     const msg = buildWatchMessage(w, summary, details, this.now());
     w.firedText = msg.text;
     w.firedBody = msg.body;
