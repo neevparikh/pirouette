@@ -286,7 +286,7 @@ overridden per host under `[hosts.<name>.dotfiles]`.
 
 | command | purpose |
 |---|---|
-| `pru launch <name>` | Create a new pi agent (`--project`, `--model`, `--thinking` optional; `--message` / `--message-file` briefs it in the same call) |
+| `pru launch <name>` | Create a new pi agent (`--project`, `--model`, `--thinking` optional; `--message` / `--message-file` briefs it in the same call; `--under <agent>` nests it under another agent) |
 | `pru list` | List all agents and their state (`--archived` includes archived ones) |
 | `pru send <agent> <msg>` | Send a message to an agent (`--message-file`, `--follow-up`, `--attach <file>` (repeatable); from inside an agent it's signed as that agent, `--as-user` to opt out) |
 | `pru notify <msg>` | Raise a desktop notification in open dashboards (`--title`, `--url` opens on click, `--agent`; defaults to self) |
@@ -296,6 +296,7 @@ overridden per host under `[hosts.<name>.dotfiles]`.
 | `pru compact [agent]` | Compact an agent's context in place, after its current turn (`--instructions`, `--message`, `--no-continue`, `--now`; defaults to self) |
 | `pru handoff [agent]` | Replace an agent with a fresh one in the same worktree (defaults to self) |
 | `pru rename <agent> <name>` | Rename a chat (display name only; one argument renames self) |
+| `pru reparent <agent...>` | Nest chats under another agent in the chat list (`--under <agent>`, defaults to self; `--top` for the top level) |
 | `pru archive [agent]` | Hide a finished chat from the chat list (`--stop` also stops it; defaults to self) |
 | `pru unarchive [agent]` | Bring an archived chat back into the chat list |
 | `pru stop <agent>` | Stop an agent (keeps its state) |
@@ -703,6 +704,14 @@ live agents up to the top level, where they stay even with archived chats
 showing; a handoff gives them, and the outgoing agent's place in the tree,
 to the successor. Agents launched before this was
 recorded stay at the top level.
+
+The launcher isn't always who an agent works for. When one captain starts
+a second and hands it part of its crew, move the crew with
+`pru reparent <agent...> --under <captain>` (or run `pru reparent <agent...>`
+from the new captain to adopt them), and launch further crew for it with
+`pru launch --under <captain>`. `--top` moves chats to the top level. This
+only changes where chats sit in the tree; who they report to is whatever
+their briefs say.
 
 ### Blocked turns: rolling back
 

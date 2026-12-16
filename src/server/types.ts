@@ -320,6 +320,11 @@ export interface CreateAgentRequest {
   /** Agent (id or name) whose shell is creating this one. `pru launch`
    *  fills it in; an unknown or ambiguous ref is ignored. */
   launchedBy?: string;
+  /** Agent (id or name) to nest the new agent under in the sidebar, when
+   *  that is not the launcher: e.g. a captain starting crew for another
+   *  captain. Defaults to `launchedBy`. Unlike `launchedBy`, an unknown or
+   *  ambiguous ref fails the request. Doesn't change who signs `message`. */
+  under?: string;
   /** First message, delivered as soon as the session is up. Sent as the
    *  launching agent when `launchedBy` names one, else as the user. The
    *  response comes back once the agent has it (its turn has started). */
