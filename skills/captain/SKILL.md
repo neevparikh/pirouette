@@ -94,6 +94,19 @@ everything. Include:
 Give a crew agent one job. If you have a second, unrelated job, launch a
 second agent rather than appending it.
 
+## Splitting off another captain
+
+When part of your area grows big enough to need its own captain, launch
+one and give it that part of the crew. Move those agents under it so the
+dashboard's tree shows who they work for, and tell each of them to report
+to the new captain from now on:
+
+```bash
+pru reparent <crew-id> <crew-id> --under <new-captain-id>
+pru send <crew-id> "From now on report to <new-captain-id>, not me."
+pru launch <name> --under <new-captain-id> --message-file /tmp/brief.md  # more crew for it
+```
+
 ## Tracking the crew
 
 Crew agents report to you with `pru send`, and each report starts a turn

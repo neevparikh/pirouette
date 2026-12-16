@@ -850,6 +850,44 @@ export class AgentManager {
     return this.stateManager.getAgent(id) ?? null;
   }
 
+  /** Move an agent under a different launcher, or to the top level with
+   *  `null`. The sidebar nests chats by `launchedBy`, which records who ran
+   *  `pru launch`; that is often not who the agent works for, e.g. when one
+   *  captain starts a second captain and hands it part of its crew.
+   *
+   *  Display-only, like a rename: nothing about the agent's session,
+   *  worktree or messaging changes. Refuses a move that would make an agent
+   *  its own ancestor. Returns the updated config, or null if the agent is
+   *  unknown. */
+  setLauncher(id: string, launcherId: string | null): AgentConfig | null {
+    const config = this.stateManager.getAgent(id);
+    if (!config) return null;
+    if (launcherId !== null) {
+      if (!this.stateManager.getAgent(launcherId)) {
+        throw new Error(`agent ${launcherId} not found`);
+      }
+      // Walk up from the new launcher; meeting `id` means a cycle.
+      const seen = new Set<string>();
+      for (let cur: string | null | undefined = launcherId; cur; ) {
+        if (cur === id) {
+          throw new Error(
+            launcherId === id
+              ? "an agent can't be its own launcher"
+              : `${launcherId} is nested under ${id}; moving ${id} under it would make a loop`,
+          );
+        }
+        if (seen.has(cur)) break;
+        seen.add(cur);
+        cur = this.stateManager.getAgent(cur)?.launchedBy;
+      }
+    }
+    this.stateManager.updateAgentState(id, { launchedBy: launcherId });
+    const handle = this.handles.get(id);
+    if (handle) handle.config.launchedBy = launcherId;
+    console.log(`[agent-manager] ${config.name} (${id}) now under ${launcherId ?? "(top level)"}`);
+    return this.stateManager.getAgent(id) ?? null;
+  }
+
   /** Mark an agent archived / unarchived. Archived agents remain fully
    *  functional and on disk; the dashboard hides them from the default
    *  listing. Purely a metadata flag. */

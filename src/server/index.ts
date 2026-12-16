@@ -507,13 +507,26 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
           return;
         }
         const sender = launcher && !("ambiguous" in launcher) ? launcher : null;
+        let nestUnder = sender?.id ?? null;
+        if (body.under != null) {
+          if (typeof body.under !== "string" || !body.under) {
+            error(res, 400, "under must be an agent id or name");
+            return;
+          }
+          const under = agentManager.resolveAgentRef(body.under);
+          if (!under || "ambiguous" in under) {
+            error(res, 400, `under: ${under ? "ambiguous agent name, use the id" : "agent not found"}: ${body.under}`);
+            return;
+          }
+          nestUnder = under.id;
+        }
         const config = await agentManager.createAgent({
           name,
           nameFromMessage: autoNameFrom,
           projectName,
           model: body.model,
           thinkingLevel: body.thinkingLevel,
-          launchedBy: sender?.id ?? null,
+          launchedBy: nestUnder,
         });
         broadcast({ kind: "agent_created", agent: config });
         if (!body.message) {
@@ -1322,6 +1335,52 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
           }
           const name = validateName(body.name);
           const updated = agentManager.renameAgent(agentId, name);
+          if (!updated) {
+            error(res, 404, "Agent not found");
+            return;
+          }
+          broadcast({
+            kind: "agent_updated",
+            agentId,
+            agent: { ...updated, running: agentManager.isRunning(agentId) },
+          });
+          json(res, 200, updated);
+        } catch (err) {
+          error(res, 400, err instanceof Error ? err.message : String(err));
+        }
+        return;
+      }
+
+      // Move a chat under another agent in the sidebar, or to the top level.
+      // Body: { launchedBy: string | null } (an agent id or name). Display
+      // only; see AgentManager.setLauncher.
+      if (method === "POST" && sub === "/launcher") {
+        try {
+          let body: { launchedBy?: unknown } = {};
+          try {
+            body = JSON.parse((await readBody(req)) || "{}") as { launchedBy?: unknown };
+          } catch {
+            error(res, 400, "body must be JSON");
+            return;
+          }
+          let launcherId: string | null = null;
+          if (body.launchedBy !== null) {
+            if (typeof body.launchedBy !== "string" || !body.launchedBy) {
+              error(res, 400, "launchedBy must be an agent id or name, or null for the top level");
+              return;
+            }
+            const launcher = agentManager.resolveAgentRef(body.launchedBy);
+            if (!launcher) {
+              error(res, 400, `agent not found: ${body.launchedBy}`);
+              return;
+            }
+            if ("ambiguous" in launcher) {
+              error(res, 400, `ambiguous agent name ${body.launchedBy}; use the id`);
+              return;
+            }
+            launcherId = launcher.id;
+          }
+          const updated = agentManager.setLauncher(agentId, launcherId);
           if (!updated) {
             error(res, 404, "Agent not found");
             return;

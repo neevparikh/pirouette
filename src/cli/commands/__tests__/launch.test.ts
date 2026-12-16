@@ -26,4 +26,12 @@ describe("buildLaunchBody", () => {
     });
     expect(buildLaunchBody("helper", {}, INSIDE)).not.toHaveProperty("message");
   });
+
+  it("passes --under through alongside the launcher", () => {
+    expect(buildLaunchBody("helper", { under: "docs-captain" }, INSIDE)).toMatchObject({
+      launchedBy: "a1b2c3d4",
+      under: "docs-captain",
+    });
+    expect(buildLaunchBody("helper", {}, INSIDE)).not.toHaveProperty("under");
+  });
 });

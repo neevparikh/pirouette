@@ -9,6 +9,12 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **`pru reparent` and `pru launch --under`.** Move chats under a
+  different agent in the chat list, or to the top level with `--top`, and
+  nest a new agent under someone other than its launcher. For a captain
+  that starts another captain and hands it part of its crew, so the tree
+  shows who each agent works for rather than who happened to launch it.
+
 - **`pru launch --message` / `--message-file`.** Creates the agent and
   delivers its first message in one call, signed by the launching agent
   like a `pru send`. It returns once the new agent's first turn has

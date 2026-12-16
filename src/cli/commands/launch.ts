@@ -6,6 +6,8 @@
  *
  *  Run from inside a pirouette agent, the new agent is recorded as launched
  *  by that agent, and the dashboard nests it under its launcher.
+ *  `--under <agent>` nests it under another agent instead, e.g. when a
+ *  captain starts crew that will work for a different captain.
  *
  *  `--message` / `--message-file` briefs the new agent in the same request,
  *  instead of a separate `pru send`: from inside an agent it arrives signed
@@ -23,6 +25,7 @@ export interface LaunchOptions {
   thinking?: string;
   message?: string;
   messageFile?: string;
+  under?: string;
 }
 
 /** Request body for POST /api/agents. Split out for tests. */
@@ -39,6 +42,7 @@ export function buildLaunchBody(
     model: opts.model,
     thinkingLevel: opts.thinking,
     ...(launchedBy ? { launchedBy } : {}),
+    ...(opts.under ? { under: opts.under } : {}),
     ...(message !== undefined ? { message } : {}),
   };
 }

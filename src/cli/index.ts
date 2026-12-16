@@ -44,6 +44,7 @@ const compact = lazy(() => import("./commands/compact.js"), "compact");
 const archive = lazy(() => import("./commands/archive.js"), "archive");
 const unarchive = lazy(() => import("./commands/archive.js"), "unarchive");
 const rename = lazy(() => import("./commands/rename.js"), "rename");
+const reparent = lazy(() => import("./commands/reparent.js"), "reparent");
 const rm = lazy(() => import("./commands/rm.js"), "rm");
 const server = lazy(() => import("./commands/server.js"), "server");
 const configShow = lazy(() => import("./commands/config.js"), "configShow");
@@ -123,6 +124,10 @@ program
     "First message for the new agent, delivered in the same call (saves a separate pru send)",
   )
   .option("-f, --message-file <path>", "Read the first message from a file")
+  .option(
+    "--under <agent>",
+    "Nest the new agent under this agent in the dashboard (default: the agent running the command)",
+  )
   .action(launch);
 
 program
@@ -296,6 +301,16 @@ program
       "With one argument, renames the agent running the command.",
   )
   .action(rename);
+
+program
+  .command("reparent <agents...>")
+  .description(
+    "Nest chats under another agent in the dashboard (display only). " +
+      "From inside an agent, --under defaults to that agent.",
+  )
+  .option("--under <agent>", "Agent to nest them under")
+  .option("--top", "Move them to the top level instead")
+  .action(reparent);
 
 program
   .command("stop <agent>")
