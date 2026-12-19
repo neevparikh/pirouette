@@ -2,7 +2,8 @@
 // each paragraph, list item, code block, table, … with its markdown source
 // in `data-quote`; hovering its text tints it and shows a reply button in the
 // row's left gutter, and clicking the block or the button appends that
-// source to the message box as a `> ` blockquote.
+// source to the message box as a `> ` blockquote. The same works in the
+// needs panel (needs-panel.js), whose body is one big "row".
 
 /** A block token's markdown source, ready to be quoted. */
 export function quoteSource(raw) {
@@ -31,9 +32,9 @@ export function unwrapSelection(text) {
 /** The quotable block whose text is under the pointer, if any. A block
  *  element is as wide as its row, so one in a flow-layout message also has to
  *  be hit within the width its text takes up. */
-export function quotableUnder(target, x) {
+export function quotableUnder(target, x, rowSelector = ".pi-row-assistant") {
   const el = target?.closest?.("[data-quote]");
-  if (!el || !el.closest(".pi-row-assistant")) return null;
+  if (!el || !el.closest(rowSelector)) return null;
   const range = document.createRange();
   range.selectNodeContents(el);
   const text = range.getBoundingClientRect?.();
@@ -78,15 +79,25 @@ export function createDoubleClickTiming(storage) {
 const ICON =
   '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5 2.5 7.5l4 4"/><path d="M2.5 7.5h6a5 5 0 0 1 5 5"/></svg>';
 
-/** @param {HTMLElement} $messages  the scrolling transcript
+/** @param {HTMLElement} $messages  the scrolling container (the transcript,
+ *    or the needs panel's body)
  *  @param {(text: string) => void} onQuote
+ *  @param {{ storage?: Storage, rowSelector?: string, id?: string,
+ *    timing?: ReturnType<typeof createDoubleClickTiming> }} [opts]
+ *    `rowSelector` names the element whose left padding is the button's
+ *    gutter; pass `timing` from an earlier install to share it, so a
+ *    double-click is only measured once.
  *  @returns {{ timing: ReturnType<typeof createDoubleClickTiming> }} */
-export function installQuoteReply($messages, onQuote, { storage } = {}) {
-  const timing = createDoubleClickTiming(storage);
+export function installQuoteReply(
+  $messages,
+  onQuote,
+  { storage, rowSelector = ".pi-row-assistant", id = "quote-reply-btn", timing: shared } = {},
+) {
+  const timing = shared ?? createDoubleClickTiming(storage);
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.id = "quote-reply-btn";
-  btn.className = "hidden";
+  btn.id = id;
+  btn.className = "quote-reply-btn hidden";
   btn.title = "Quote in your reply (quotes just the selection, if you've selected text in it). Clicking the text itself also quotes it.";
   btn.setAttribute("aria-label", "Quote in your reply");
   btn.innerHTML = ICON;
@@ -104,14 +115,14 @@ export function installQuoteReply($messages, onQuote, { storage } = {}) {
   function update() {
     const under = pointer && document.elementFromPoint(pointer.x, pointer.y);
     if (under === btn || btn.contains(under)) return;
-    let el = pointer && $messages.contains(under) ? quotableUnder(under, pointer.x) : null;
+    let el = pointer && $messages.contains(under) ? quotableUnder(under, pointer.x, rowSelector) : null;
     // On the way from the text to the button the pointer crosses the gutter.
     if (!el && current?.isConnected && $messages.contains(under)) {
       const r = current.getBoundingClientRect();
       if (pointer.y >= r.top && pointer.y < r.bottom && pointer.x < r.left) el = current;
     }
     if (!el) return hide();
-    const row = el.closest(".pi-row-assistant");
+    const row = el.closest(rowSelector);
     if (el !== current) {
       hide();
       current = el;
@@ -149,13 +160,13 @@ export function installQuoteReply($messages, onQuote, { storage } = {}) {
   document.addEventListener("mousedown", (e) => {
     if (e.detail !== 2) return;
     clearTimeout(pending);
-    if (firstClickAt) timing.record(e.timeStamp - firstClickAt);
+    if (firstClickAt && !shared) timing.record(e.timeStamp - firstClickAt);
   }, true);
   $messages.addEventListener("click", (e) => {
     clearTimeout(pending);
     if (e.detail > 1 || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (e.target.closest("a, button, img, summary, [data-toggle]")) return;
-    const el = quotableUnder(e.target, e.clientX);
+    const el = quotableUnder(e.target, e.clientX, rowSelector);
     if (!el || !$messages.contains(el)) return;
     if (!window.getSelection?.()?.isCollapsed) return;
     const text = el.getAttribute("data-quote");

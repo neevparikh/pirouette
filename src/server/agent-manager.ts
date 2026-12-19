@@ -88,6 +88,7 @@ import {
 } from "./rollback.js";
 import { consumeRestartNotice, type RestartNotice } from "./restart-notice.js";
 import { FastModeTracker } from "./fast-mode.js";
+import { AgentNeedsStore, needsDir, needsGuidance } from "./agent-needs.js";
 import {
   createPirouetteUIContext,
   type PendingUIRequest,
@@ -427,11 +428,20 @@ export class AgentManager {
    *  turn we just killed. See `clearInterruptedTurn`. */
   private shuttingDown = false;
 
+  /** Each agent's "what I need from you" document (agent-needs.ts). The
+   *  server starts its watcher; until then paths still resolve. */
+  readonly needs: AgentNeedsStore;
+
   constructor(
     private readonly stateManager: StateManager,
     private readonly projectManager: ProjectManager,
     private readonly dataDir: string,
   ) {
+    this.needs = new AgentNeedsStore({
+      dir: needsDir(dataDir),
+      onChange: (n) => this.broadcastWs({ kind: "agent_needs", ...n }),
+      log: (msg) => console.log(msg),
+    });
     this.bashJobs = new BashJobRegistry({
       jobDir: path.join(dataDir, "state", "bash-jobs"),
       adopt: (job) => {
@@ -2900,6 +2910,7 @@ export class AgentManager {
         }
       }
       this.stateManager.removeAgent(id);
+      this.needs.remove(id);
     });
   }
 
@@ -3169,6 +3180,7 @@ export class AgentManager {
           ...(guidance ? [guidance] : []),
           ...(waiting ? [waiting] : []),
           ...(background ? [background] : []),
+          needsGuidance(this.needs.pathFor(config.id)),
         ];
       },
       // Sources are the on-disk provenance of the append-prompts above; our
