@@ -227,10 +227,14 @@
       #side-panel { width: clamp(20rem, 38%, 40rem); max-width: calc(100% - 20rem); }
       #side-panel .md > :not(pre, table) { max-width: none; }
       /* A lone section takes its content's height. With both showing, they
-         split the panel's height evenly, each scrolling on its own. */
+         split the panel's height evenly, each scrolling on its own, unless
+         one fits in half and the other doesn't: then the short one takes its
+         content's height and the long one the rest (SidePanel.layout).
+         Bodies never stretch past their content, so scrollHeight measures it. */
       #side-panel > section { flex: 0 1 auto; }
       #side-panel.side-panel-both > section { flex: 1 1 0; }
-      #side-panel > section > [id$="-body"] { flex: 1 1 auto; }
+      #side-panel.side-panel-fit-summary > #summary-section,
+      #side-panel.side-panel-fit-needs > #needs-section { flex: 0 0 auto; }
       #side-panel > section + section { border-top: 1px solid rgb(var(--color-base16-300) / 0.6); }
       #side-panel-resizer {
         position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; z-index: 5;
