@@ -16,6 +16,25 @@ export function quoteSource(raw) {
   return lines.map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l.trimStart())).join("\n");
 }
 
+/** Give each top-level heading a `quoteRaw`: the source of its whole
+ *  section, up to the next heading of the same or a higher level. Quoting a
+ *  heading then quotes what it heads, so a reply to "## 2. Which region?"
+ *  carries the question's context, not just its title. Mutates `tokens`
+ *  (marked's top-level block tokens) and returns them. */
+export function markHeadingSections(tokens) {
+  tokens.forEach((t, i) => {
+    if (t.type !== "heading") return;
+    let raw = t.raw;
+    for (let j = i + 1; j < tokens.length; j++) {
+      const next = tokens[j];
+      if (next.type === "heading" && next.depth <= t.depth) break;
+      raw += next.raw;
+    }
+    t.quoteRaw = raw;
+  });
+  return tokens;
+}
+
 /** `existing` (the message box) with `text` appended as a blockquote and a
  *  blank line after it for the reply. */
 export function appendQuote(existing, text) {

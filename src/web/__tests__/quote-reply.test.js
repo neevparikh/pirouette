@@ -12,9 +12,9 @@ function blocks(markdown, widthCols = 40) {
 
 describe("quotable blocks", () => {
   it("wraps each top-level block's lines and carries its markdown source", () => {
-    const got = blocks("# Title\n\nSome **bold** text that is long enough to wrap onto a second line.\n\n```js\nlet a = 1;\n```\n\n> said\n\n| a | b |\n|---|---|\n| 1 | 2 |");
+    const got = blocks("Title\n\nSome **bold** text that is long enough to wrap onto a second line.\n\n```js\nlet a = 1;\n```\n\n> said\n\n| a | b |\n|---|---|\n| 1 | 2 |");
     expect(got.map(([, q]) => q)).toEqual([
-      "# Title",
+      "Title",
       "Some **bold** text that is long enough to wrap onto a second line.",
       "```js\nlet a = 1;\n```",
       "> said",
@@ -23,6 +23,18 @@ describe("quotable blocks", () => {
     // The wrapped paragraph is one block; the blank line after it is not in it.
     expect(got[1][0]).toBe("Some bold text that is long enough to\nwrap onto a second line.");
   });
+
+  it.each([["terminal", 40], ["flow", undefined]])(
+    "quotes a heading with its section, up to the next heading at its level (%s layout)",
+    (_layout, widthCols) => {
+      const md = "## One\n\nWhy one.\n\n### Detail\n\nMore.\n\n## Two\n\nWhy two.";
+      const quotes = blocks(md, widthCols).map(([, q]) => q);
+      expect(quotes).toContain("## One\n\nWhy one.\n\n### Detail\n\nMore.");
+      expect(quotes).toContain("### Detail\n\nMore.");
+      expect(quotes).toContain("## Two\n\nWhy two.");
+      expect(quotes).toContain("Why one.");
+    },
+  );
 
   it("quotes a list an item at a time, nested items inside their parent", () => {
     const got = blocks("- one\n- two\n  - inner \"q\" <b>\n- three");
