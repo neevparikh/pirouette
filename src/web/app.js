@@ -38,6 +38,7 @@ import { appendQuote, installQuoteReply } from "./quote-reply.js";
 import { syncMessagePreviews } from "./message-preview.js";
 import { ancestorIds, buildAgentForest, descendants, flattenTree } from "./agent-tree.js";
 import { ExtensionUISurface } from "./extension-ui.js";
+import { NeedsPanel } from "./needs-panel.js";
 import { VimMode } from "./vim.js";
 import { escapeAction } from "./keys.js";
 import { adjacent, createPassageCursor, shortcutAction, SHORTCUT_HELP } from "./shortcuts.js";
@@ -273,6 +274,17 @@ const extensionUI = new ExtensionUISurface({
 // Queued notifications for a background agent show up as a dot in the
 // chat list, so they aren't invisible until you happen to switch.
 extensionUI.onChatListChange = () => renderAgentList();
+
+// What each agent needs from you right now, shown beside the transcript.
+const needsPanel = new NeedsPanel({
+  panel: document.getElementById("needs-panel"),
+  body: document.getElementById("needs-body"),
+  updated: document.getElementById("needs-updated"),
+  button: document.getElementById("agent-needs-btn"),
+  close: document.getElementById("needs-close"),
+  isWide: () => window.matchMedia("(min-width: 1024px)").matches,
+  onChange: () => renderAgentList(),
+});
 
 // --- vim mode ---
 //
@@ -1290,6 +1302,12 @@ function quoteIntoInput(text) {
   $input.scrollTop = $input.scrollHeight;
 }
 const quoteReply = installQuoteReply($messages, quoteIntoInput, { storage: localStorage });
+// Items in the needs panel are answered the same way.
+installQuoteReply(document.getElementById("needs-body"), quoteIntoInput, {
+  rowSelector: "#needs-body",
+  id: "needs-quote-btn",
+  timing: quoteReply.timing,
+});
 
 // --- keyboard shortcuts (shortcuts.js) ---
 
@@ -1843,6 +1861,10 @@ function handleWsMessage(envelope) {
       renderAgentList();
       break;
 
+    case "agent_needs":
+      needsPanel.handleEnvelope(envelope);
+      break;
+
     case "projects_list":
       projects = envelope.projects;
       // Default selection: keep whatever was selected if it still exists,
@@ -1884,6 +1906,7 @@ function handleWsMessage(envelope) {
       if (selectedAgentId === envelope.agentId) {
         selectedAgentId = null;
         writeAgentHash(null);
+        needsPanel.setSelectedAgent(null);
         renderAgentHeader();
         renderMessages();
       }
@@ -2337,6 +2360,9 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
   // "?" glyph: an extension fired AskUserQuestion (or similar) for this
   // agent and is waiting for the user to answer. Pulses to draw the eye.
   const needsAnswer = agentHasPendingExtensionUI(a.id);
+  // "!" glyph: the agent's needs document is non-empty — it has written
+  // down something it needs from you (needs-panel.js).
+  const hasNeeds = needsPanel.has(a.id);
   // A closed tree still has to say what is going on inside it: how many
   // chats it hides, whether the open chat is one of them, and whether any
   // of them is working, has failed or is waiting on an answer.
@@ -2400,6 +2426,7 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
           titleParts.join(" — ") +
             (hiddenTitle ? ` — ${hiddenTitle}` : "") +
             (needsAnswer ? " — waiting on you" : "") +
+            (hasNeeds ? " — has something it needs from you" : "") +
             (pendingNotify ? ` — ${pendingNotify.count} notification(s) waiting` : "") +
             (todos
               ? ` — todos: ${todos.done}/${todos.total} done` +
@@ -2414,6 +2441,7 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
         ${hidden.length > 0 ? `<span class="${hiddenColor}${hiddenWorking > 0 ? " pulse-dot" : ""} text-[10px] flex-none tabular-nums" data-agent-hidden="${a.id}">+${hidden.length}</span>` : ""}
         ${!needsAnswer && hiddenNeedsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
         ${needsAnswer ? '<span class="text-base16-yellow text-xs pulse-dot flex-none">?</span>' : ""}
+        ${hasNeeds && !needsAnswer ? `<span class="text-base16-yellow text-xs font-bold flex-none" data-agent-needs="${a.id}" aria-hidden="true">!</span>` : ""}
         ${pendingNotify ? `<span class="${notifyColor} text-xs flex-none" aria-hidden="true">•</span>` : ""}
         ${todos ? `<span class="${todoColor} text-[10px] flex-none ml-auto tabular-nums" data-todo-progress="${a.id}">${todos.done}/${todos.total}</span>` : ""}
       </button>
@@ -3319,6 +3347,7 @@ async function selectAgent(id) {
   // Park the previous agent's toasts, paint this agent's status pills and
   // release anything that queued up while we were looking elsewhere.
   extensionUI.setSelectedAgent(id);
+  needsPanel.setSelectedAgent(id);
   // Also pin the sidebar selection to the agent's project so subsequent
   // @<newname> creates land where the user expects.
   const agent = agents.find((a) => a.id === id);
@@ -3469,6 +3498,7 @@ function swapPendingChat(tmpId, realId) {
     selectedAgentId = realId;
     writeAgentHash(realId);
     extensionUI.setSelectedAgent(realId);
+    needsPanel.setSelectedAgent(realId);
     renderAgentList();
     renderAgentHeader();
     updateInputPlaceholder();
@@ -3489,6 +3519,7 @@ function forgetPendingChat(tmpId) {
     selectedAgentId = null;
     writeAgentHash(null);
     extensionUI.setSelectedAgent(null);
+    needsPanel.setSelectedAgent(null);
     renderAgentHeader();
     updateInputPlaceholder();
     renderMessages();

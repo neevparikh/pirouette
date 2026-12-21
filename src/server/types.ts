@@ -230,7 +230,11 @@ export type WsEnvelope =
   /** Content hash of the dashboard files on disk. Sent on connect and
    *  whenever an update replaces them; a tab whose version differs from
    *  the one it loaded offers a reload. */
-  | { kind: "ui_version"; version: string };
+  | { kind: "ui_version"; version: string }
+  /** The agent's needs document (agent-needs.ts): what it needs from the
+   *  user right now. Sent for every agent with one on connect, and whenever
+   *  a file changes; `markdown` is empty when the agent needs nothing. */
+  | { kind: "agent_needs"; agentId: string; markdown: string; updatedAt: string | null };
 
 /** Envelope sent over WebSocket from a client to the server. Kept separate
  *  from WsEnvelope so the server can validate the smaller, narrower union

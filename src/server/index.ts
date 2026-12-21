@@ -1653,6 +1653,10 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
       } satisfies WsEnvelope);
     }
 
+    for (const needs of agentManager.needs.snapshot()) {
+      safeSend({ kind: "agent_needs", ...needs } satisfies WsEnvelope);
+    }
+
     ws.on("message", (raw) => {
       // We accept very small JSON payloads — the only inbound kinds are
       // user dialog answers. Cap the body size defensively so a hostile
@@ -1784,6 +1788,12 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   // crashed creates). Non-fatal; user can rm or rename to recover.
   await projectManager.warnAboutOrphanedRepos();
 
+  // Before agents resume, so their first writes to the needs file are seen.
+  try {
+    await agentManager.needs.start();
+  } catch (err) {
+    console.error(`[pirouette] needs panel disabled: ${err instanceof Error ? err.message : err}`);
+  }
   await agentManager.resumeAll();
   await watchManager.start();
   await uiVersion.start();
@@ -1799,6 +1809,7 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
     console.log("\n[pirouette] shutting down...");
     await watchManager.stop();
     uiVersion.stop();
+    agentManager.needs.stop();
     hostCommands.stopAll();
     await agentManager.shutdown();
     for (const ws of wsClients) ws.close();
