@@ -34,7 +34,7 @@
 
 import { configureMarked, escHtml } from "./render.js";
 import { safeLinkUrl } from "./content-policy.js";
-import { quoteSource } from "./quote-reply.js";
+import { markHeadingSections, quoteSource } from "./quote-reply.js";
 
 // ---------- width helpers ----------
 
@@ -358,7 +358,7 @@ function runsToHtml(runs) {
 function markQuotable(lines, token) {
   let last = lines.length - 1;
   while (last >= 0 && lines[last].length === 0) last--;
-  const text = last >= 0 ? quoteSource(token.raw) : "";
+  const text = last >= 0 ? quoteSource(token.quoteRaw ?? token.raw) : "";
   if (!text) return;
   (lines[0].quoteOpen ||= []).unshift(text);
   lines[last].quoteClose = (lines[last].quoteClose || 0) + 1;
@@ -800,6 +800,7 @@ export function renderMarkdownPi(text, width, opts) {
     // tildes ("~20 min ... ~$5").
     configureMarked(marked);
     tokens = marked.lexer(normalized);
+    if (opts?.quotable) markHeadingSections(tokens);
   } catch {
     return escHtml(text);
   }

@@ -2,7 +2,7 @@
 // monospace cells. Messages with math use the existing .md styles; other
 // messages keep the terminal renderer, including its box-drawing tables.
 import { configureMarked, escHtml } from "./render.js";
-import { quoteSource } from "./quote-reply.js";
+import { markHeadingSections, quoteSource } from "./quote-reply.js";
 
 // Scan before Markdown unescapes \( and \[ or treats TeX underscores as
 // emphasis. Marked's code/link tokenizers still own code and destinations.
@@ -130,7 +130,7 @@ function parseQuotable(marked, token) {
     let i = 0;
     return html.replace(/<li>/g, () => `<li${attr(items[i++].raw)}>`);
   }
-  return html.replace(/^<[a-z0-9]+/i, (tag) => tag + attr(token.raw));
+  return html.replace(/^<[a-z0-9]+/i, (tag) => tag + attr(token.quoteRaw ?? token.raw));
 }
 
 /** Return sanitized flow-layout HTML, or null when there is no math.
@@ -163,7 +163,7 @@ function renderFlow(text, { quotable, onlyMath }) {
     // Parsed a block at a time, a run of top-level text tokens would no
     // longer merge into one paragraph.
     const html = quotable && !tokens.some((t) => t.type === "text")
-      ? tokens.map((t) => parseQuotable(marked, t)).join("")
+      ? markHeadingSections(tokens).map((t) => parseQuotable(marked, t)).join("")
       : marked.parser(tokens);
     return globalThis.DOMPurify.sanitize(html, {
       ADD_ATTR: ["target"],
