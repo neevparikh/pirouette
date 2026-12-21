@@ -38,7 +38,7 @@ import { appendQuote, installQuoteReply } from "./quote-reply.js";
 import { syncMessagePreviews } from "./message-preview.js";
 import { ancestorIds, buildAgentForest, descendants, flattenTree } from "./agent-tree.js";
 import { ExtensionUISurface } from "./extension-ui.js";
-import { NeedsPanel } from "./needs-panel.js";
+import { SidePanel } from "./side-panel.js";
 import { VimMode } from "./vim.js";
 import { escapeAction } from "./keys.js";
 import { adjacent, createPassageCursor, shortcutAction, SHORTCUT_HELP } from "./shortcuts.js";
@@ -275,13 +275,23 @@ const extensionUI = new ExtensionUISurface({
 // chat list, so they aren't invisible until you happen to switch.
 extensionUI.onChatListChange = () => renderAgentList();
 
-// What each agent needs from you right now, shown beside the transcript.
-const needsPanel = new NeedsPanel({
-  panel: document.getElementById("needs-panel"),
-  body: document.getElementById("needs-body"),
-  updated: document.getElementById("needs-updated"),
+// Each agent's summary and what it needs from you right now, shown beside
+// the transcript.
+const sidePanel = new SidePanel({
+  panel: document.getElementById("side-panel"),
   button: document.getElementById("agent-needs-btn"),
-  close: document.getElementById("needs-close"),
+  closeButtons: [...document.querySelectorAll(".side-panel-close")],
+  resizer: document.getElementById("side-panel-resizer"),
+  summary: {
+    section: document.getElementById("summary-section"),
+    body: document.getElementById("summary-body"),
+    updated: document.getElementById("summary-updated"),
+  },
+  needs: {
+    section: document.getElementById("needs-section"),
+    body: document.getElementById("needs-body"),
+    updated: document.getElementById("needs-updated"),
+  },
   isWide: () => window.matchMedia("(min-width: 1024px)").matches,
   onChange: () => renderAgentList(),
 });
@@ -1302,10 +1312,15 @@ function quoteIntoInput(text) {
   $input.scrollTop = $input.scrollHeight;
 }
 const quoteReply = installQuoteReply($messages, quoteIntoInput, { storage: localStorage });
-// Items in the needs panel are answered the same way.
+// Items in the side panel are answered the same way.
 installQuoteReply(document.getElementById("needs-body"), quoteIntoInput, {
   rowSelector: "#needs-body",
   id: "needs-quote-btn",
+  timing: quoteReply.timing,
+});
+installQuoteReply(document.getElementById("summary-body"), quoteIntoInput, {
+  rowSelector: "#summary-body",
+  id: "summary-quote-btn",
   timing: quoteReply.timing,
 });
 
@@ -1862,7 +1877,8 @@ function handleWsMessage(envelope) {
       break;
 
     case "agent_needs":
-      needsPanel.handleEnvelope(envelope);
+    case "agent_summary":
+      sidePanel.handleEnvelope(envelope);
       break;
 
     case "projects_list":
@@ -1906,7 +1922,7 @@ function handleWsMessage(envelope) {
       if (selectedAgentId === envelope.agentId) {
         selectedAgentId = null;
         writeAgentHash(null);
-        needsPanel.setSelectedAgent(null);
+        sidePanel.setSelectedAgent(null);
         renderAgentHeader();
         renderMessages();
       }
@@ -2361,8 +2377,8 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
   // agent and is waiting for the user to answer. Pulses to draw the eye.
   const needsAnswer = agentHasPendingExtensionUI(a.id);
   // "!" glyph: the agent's needs document is non-empty — it has written
-  // down something it needs from you (needs-panel.js).
-  const hasNeeds = needsPanel.has(a.id);
+  // down something it needs from you (side-panel.js).
+  const hasNeeds = sidePanel.has(a.id);
   // A closed tree still has to say what is going on inside it: how many
   // chats it hides, whether the open chat is one of them, and whether any
   // of them is working, has failed or is waiting on an answer.
@@ -3347,7 +3363,7 @@ async function selectAgent(id) {
   // Park the previous agent's toasts, paint this agent's status pills and
   // release anything that queued up while we were looking elsewhere.
   extensionUI.setSelectedAgent(id);
-  needsPanel.setSelectedAgent(id);
+  sidePanel.setSelectedAgent(id);
   // Also pin the sidebar selection to the agent's project so subsequent
   // @<newname> creates land where the user expects.
   const agent = agents.find((a) => a.id === id);
@@ -3498,7 +3514,7 @@ function swapPendingChat(tmpId, realId) {
     selectedAgentId = realId;
     writeAgentHash(realId);
     extensionUI.setSelectedAgent(realId);
-    needsPanel.setSelectedAgent(realId);
+    sidePanel.setSelectedAgent(realId);
     renderAgentList();
     renderAgentHeader();
     updateInputPlaceholder();
@@ -3519,7 +3535,7 @@ function forgetPendingChat(tmpId) {
     selectedAgentId = null;
     writeAgentHash(null);
     extensionUI.setSelectedAgent(null);
-    needsPanel.setSelectedAgent(null);
+    sidePanel.setSelectedAgent(null);
     renderAgentHeader();
     updateInputPlaceholder();
     renderMessages();

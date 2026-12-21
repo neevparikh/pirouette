@@ -88,7 +88,7 @@ import {
 } from "./rollback.js";
 import { consumeRestartNotice, type RestartNotice } from "./restart-notice.js";
 import { FastModeTracker } from "./fast-mode.js";
-import { AgentNeedsStore, needsDir, needsGuidance } from "./agent-needs.js";
+import { AgentNeedsStore, needsDir, needsGuidance, summaryDir, summaryGuidance } from "./agent-needs.js";
 import {
   createPirouetteUIContext,
   type PendingUIRequest,
@@ -431,6 +431,8 @@ export class AgentManager {
   /** Each agent's "what I need from you" document (agent-needs.ts). The
    *  server starts its watcher; until then paths still resolve. */
   readonly needs: AgentNeedsStore;
+  /** Each agent's summary of where things stand, shown above its needs. */
+  readonly summary: AgentNeedsStore;
 
   constructor(
     private readonly stateManager: StateManager,
@@ -440,6 +442,12 @@ export class AgentManager {
     this.needs = new AgentNeedsStore({
       dir: needsDir(dataDir),
       onChange: (n) => this.broadcastWs({ kind: "agent_needs", ...n }),
+      log: (msg) => console.log(msg),
+    });
+    this.summary = new AgentNeedsStore({
+      dir: summaryDir(dataDir),
+      label: "summary",
+      onChange: (n) => this.broadcastWs({ kind: "agent_summary", ...n }),
       log: (msg) => console.log(msg),
     });
     this.bashJobs = new BashJobRegistry({
@@ -2911,6 +2919,7 @@ export class AgentManager {
       }
       this.stateManager.removeAgent(id);
       this.needs.remove(id);
+      this.summary.remove(id);
     });
   }
 
@@ -3180,6 +3189,7 @@ export class AgentManager {
           ...(guidance ? [guidance] : []),
           ...(waiting ? [waiting] : []),
           ...(background ? [background] : []),
+          summaryGuidance(this.summary.pathFor(config.id)),
           needsGuidance(this.needs.pathFor(config.id)),
         ];
       },

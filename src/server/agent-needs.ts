@@ -1,6 +1,13 @@
-/** The "needs" document: one markdown file per agent saying what it needs
- *  from the user right now (decisions, approvals, permissions, information
- *  only they have). The dashboard shows it live in a panel beside the chat.
+/** The side-panel documents: markdown files each agent keeps for the user,
+ *  shown live in a panel beside the chat. There are two kinds:
+ *
+ *  - "summary": what the agent is doing and what it has found that the
+ *    user hasn't seen yet.
+ *  - "needs": what it needs from the user right now (decisions, approvals,
+ *    permissions, information only they have).
+ *
+ *  Both work the same way; only the directory, the envelope kind and the
+ *  system-prompt guidance differ.
  *
  *  # Why
  *
@@ -44,6 +51,8 @@ export interface AgentNeedsStoreOptions {
   dir: string;
   onChange: (needs: AgentNeeds) => void;
   log?: (message: string) => void;
+  /** Prefix for log lines, e.g. "needs" or "summary". */
+  label?: string;
   /** Coalesce the bursts of events one write produces. */
   debounceMs?: number;
 }
@@ -52,11 +61,16 @@ export function needsDir(dataDir: string): string {
   return path.join(dataDir, "needs");
 }
 
+export function summaryDir(dataDir: string): string {
+  return path.join(dataDir, "summary");
+}
+
 export class AgentNeedsStore {
   private readonly dir: string;
   private readonly onChange: (needs: AgentNeeds) => void;
   private readonly log: (message: string) => void;
   private readonly debounceMs: number;
+  private readonly label: string;
   private readonly current = new Map<string, AgentNeeds>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private watcher: FSWatcher | null = null;
@@ -66,10 +80,11 @@ export class AgentNeedsStore {
     this.onChange = opts.onChange;
     this.log = opts.log ?? (() => {});
     this.debounceMs = opts.debounceMs ?? 100;
+    this.label = opts.label ?? "needs";
   }
 
   pathFor(agentId: string): string {
-    if (!AGENT_ID_RE.test(agentId)) throw new Error(`invalid agent id for needs file: ${agentId}`);
+    if (!AGENT_ID_RE.test(agentId)) throw new Error(`invalid agent id for ${this.label} file: ${agentId}`);
     return path.join(this.dir, `${agentId}.md`);
   }
 
@@ -80,7 +95,7 @@ export class AgentNeedsStore {
       const id = filename ? agentIdOf(filename.toString()) : null;
       if (id) this.schedule(id);
     });
-    this.watcher.on("error", (err) => this.log(`[needs] watcher error: ${err.message}`));
+    this.watcher.on("error", (err) => this.log(`[${this.label}] watcher error: ${err.message}`));
     for (const name of readdirSync(this.dir)) {
       const id = agentIdOf(name);
       if (id) await this.refresh(id);
@@ -109,7 +124,7 @@ export class AgentNeedsStore {
     try {
       rmSync(this.pathFor(agentId), { force: true });
     } catch (err) {
-      this.log(`[needs] could not delete needs file for ${agentId}: ${(err as Error).message}`);
+      this.log(`[${this.label}] could not delete ${this.label} file for ${agentId}: ${(err as Error).message}`);
     }
     if (this.current.has(agentId)) {
       this.current.delete(agentId);
@@ -131,7 +146,7 @@ export class AgentNeedsStore {
 
   /** Re-read one agent's file and broadcast if it changed. */
   async refresh(agentId: string): Promise<void> {
-    const next = await readNeeds(this.pathFor(agentId), agentId, this.log);
+    const next = await readNeeds(this.pathFor(agentId), agentId, (m) => this.log(`[${this.label}] ${m}`));
     const prev = this.get(agentId);
     if (prev.markdown === next.markdown) {
       if (next.markdown !== "") this.current.set(agentId, next);
@@ -162,7 +177,7 @@ async function readNeeds(
     return { agentId, markdown, updatedAt: st.mtime.toISOString() };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      log(`[needs] could not read ${file}: ${(err as Error).message}`);
+      log(`could not read ${file}: ${(err as Error).message}`);
     }
     return { agentId, markdown: "", updatedAt: null };
   }
@@ -174,8 +189,8 @@ export function needsGuidance(file: string): string {
   return [
     "## What you need from the user",
     "",
-    `The file \`${file}\` is shown to the user in a panel beside this chat, and the panel`,
-    "updates the moment you change the file. Use it for whatever you need from the user right",
+    `The file \`${file}\` is shown to the user in a panel beside this chat, below your`,
+    "summary, and the panel updates the moment you change the file. Use it for whatever you need from the user right",
     "now: decisions, approvals, permissions or logins, information only they have, things to",
     "review. They read that one page instead of scrolling the chat for your questions.",
     "",
@@ -191,5 +206,30 @@ export function needsGuidance(file: string): string {
     "- When you need nothing from the user, empty the file. The panel then disappears.",
     "- The panel doesn't notify the user. When you add something that blocks you, say so in",
     "  chat as well, briefly; don't repeat the whole page there.",
+  ].join("\n");
+}
+
+/** System-prompt section telling the agent where its summary file is and
+ *  how to keep it. */
+export function summaryGuidance(file: string): string {
+  return [
+    "## Summary for the user",
+    "",
+    `The file \`${file}\` is shown to the user at the top of a panel beside this chat, above`,
+    "what you need from them, and updates the moment you change it. Keep in it a short summary",
+    "of where things stand: what you are doing now, and what you have found or done that the",
+    "user hasn't seen yet (results, numbers, surprises, links to PRs or pages). They glance at",
+    "it to catch up without reading the transcript.",
+    "",
+    "- Start with a line or two on what you are working on now and what comes next.",
+    "- Then the new findings, most important first. Once the user has seen one (they replied",
+    "  about it, or acted on it), cut it to a line or drop it. Never keep a log of past steps.",
+    "- Rewrite it, don't append to it. It should always read as a fresh page. The dashboard",
+    "  highlights paragraphs the user hasn't seen, so leave unchanged ones word for word.",
+    "- Update it when something changes that the user would want to know: a result, a",
+    "  finished step, a change of plan. Not after every tool call.",
+    "- Questions and requests belong in the needs file, not here.",
+    "- Write it in Markdown, with your normal file tools. Keep it short: a few bullets.",
+    "- Empty the file when there is nothing to say. Its section then disappears.",
   ].join("\n");
 }

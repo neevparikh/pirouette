@@ -234,7 +234,10 @@ export type WsEnvelope =
   /** The agent's needs document (agent-needs.ts): what it needs from the
    *  user right now. Sent for every agent with one on connect, and whenever
    *  a file changes; `markdown` is empty when the agent needs nothing. */
-  | { kind: "agent_needs"; agentId: string; markdown: string; updatedAt: string | null };
+  | { kind: "agent_needs"; agentId: string; markdown: string; updatedAt: string | null }
+  /** The agent's summary document: what it is doing and what it has found
+   *  that the user hasn't seen. Same shape and lifecycle as agent_needs. */
+  | { kind: "agent_summary"; agentId: string; markdown: string; updatedAt: string | null };
 
 /** Envelope sent over WebSocket from a client to the server. Kept separate
  *  from WsEnvelope so the server can validate the smaller, narrower union

@@ -3,7 +3,7 @@
 // in `data-quote`; hovering its text tints it and shows a reply button in the
 // row's left gutter, and clicking the block or the button appends that
 // source to the message box as a `> ` blockquote. The same works in the
-// needs panel (needs-panel.js), whose body is one big "row".
+// side panel (side-panel.js), whose section bodies are each one big "row".
 
 /** A block token's markdown source, ready to be quoted. */
 export function quoteSource(raw) {

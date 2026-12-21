@@ -1656,6 +1656,9 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
     for (const needs of agentManager.needs.snapshot()) {
       safeSend({ kind: "agent_needs", ...needs } satisfies WsEnvelope);
     }
+    for (const summary of agentManager.summary.snapshot()) {
+      safeSend({ kind: "agent_summary", ...summary } satisfies WsEnvelope);
+    }
 
     ws.on("message", (raw) => {
       // We accept very small JSON payloads — the only inbound kinds are
@@ -1794,6 +1797,11 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
   } catch (err) {
     console.error(`[pirouette] needs panel disabled: ${err instanceof Error ? err.message : err}`);
   }
+  try {
+    await agentManager.summary.start();
+  } catch (err) {
+    console.error(`[pirouette] summary panel disabled: ${err instanceof Error ? err.message : err}`);
+  }
   await agentManager.resumeAll();
   await watchManager.start();
   await uiVersion.start();
@@ -1810,6 +1818,7 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
     await watchManager.stop();
     uiVersion.stop();
     agentManager.needs.stop();
+    agentManager.summary.stop();
     hostCommands.stopAll();
     await agentManager.shutdown();
     for (const ws of wsClients) ws.close();
