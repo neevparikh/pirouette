@@ -221,23 +221,43 @@
          bubbles, which use a plain `<pre class="whitespace-pre-wrap">`
          instead of the markdown renderer. `whitespace-pre-wrap` already
          wraps spaces; this lets us also break unbreakable runs. */
-      /* Needs panel (needs-panel.js): a column beside the transcript where
-         there's room, an overlay over it where there isn't. */
-      #needs-panel { width: clamp(20rem, 38%, 40rem); }
-      #needs-panel .md > :not(pre, table) { max-width: none; }
+      /* Side panel (side-panel.js): the agent's summary above what it needs
+         from you. A resizable column beside the transcript where there's
+         room, an overlay over it where there isn't. */
+      #side-panel { width: clamp(20rem, 38%, 40rem); max-width: calc(100% - 20rem); }
+      #side-panel .md > :not(pre, table) { max-width: none; }
+      /* Each section takes its content's height and both shrink to fit;
+         with both showing, neither is squeezed below a few lines. */
+      #side-panel > section { flex: 0 1 auto; }
+      #side-panel.side-panel-both > section { min-height: 7rem; }
+      #side-panel > section + section { border-top: 1px solid rgb(var(--color-base16-300) / 0.6); }
+      #side-panel-resizer {
+        position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; z-index: 5;
+        cursor: col-resize; touch-action: none;
+      }
+      #side-panel-resizer:hover, #side-panel-resizer:focus-visible, body.side-panel-resizing #side-panel-resizer {
+        background: linear-gradient(to right, transparent 2px, rgb(var(--color-base16-blue) / 0.6) 2px, rgb(var(--color-base16-blue) / 0.6) 5px, transparent 5px);
+        outline: none;
+      }
+      body.side-panel-resizing { cursor: col-resize; user-select: none; }
       /* Above the overlay panel on narrow screens. */
-      #needs-quote-btn { z-index: 40; }
+      #needs-quote-btn, #summary-quote-btn { z-index: 40; }
       #agent-needs-btn[aria-pressed="true"] { background: rgb(var(--color-base16-yellow) / 0.35); }
+      #agent-needs-btn[data-kind="summary"] { color: rgb(var(--color-base16-blue)); background: rgb(var(--color-base16-blue) / 0.15); }
+      #agent-needs-btn[data-kind="summary"][aria-pressed="true"] { background: rgb(var(--color-base16-blue) / 0.3); }
+      /* Summary paragraphs you haven't seen before. */
+      #summary-body .doc-new { box-shadow: -0.6rem 0 0 -0.35rem rgb(var(--color-base16-blue)); background: rgb(var(--color-base16-blue) / 0.08); }
       @media (max-width: 1023px) {
-        #needs-panel {
+        #side-panel {
           position: absolute; top: 0; right: 0; bottom: 0; z-index: 35;
-          width: min(100%, 32rem);
+          width: min(100%, 32rem) !important; max-width: none;
           background: rgb(var(--color-base16-100));
           box-shadow: -8px 0 24px rgb(0 0 0 / 0.25);
         }
+        #side-panel-resizer { display: none; }
       }
-      @keyframes needs-flash { from { box-shadow: inset 3px 0 0 rgb(var(--color-base16-yellow)); } to { box-shadow: inset 3px 0 0 rgb(var(--color-base16-yellow) / 0); } }
-      #needs-panel.needs-flash { animation: needs-flash 1.5s ease-out; }
+      @keyframes doc-flash { from { box-shadow: inset 3px 0 0 rgb(var(--color-base16-yellow)); } to { box-shadow: inset 3px 0 0 rgb(var(--color-base16-yellow) / 0); } }
+      #side-panel .doc-flash { animation: doc-flash 1.5s ease-out; }
       #messages pre.whitespace-pre-wrap { overflow-wrap: anywhere; word-break: break-word; }
       /* Color palette for markdown elements — matches pi-coding-agent's
        * theme/dark.json semantics: headings yellow, code accent cyan,
@@ -972,7 +992,7 @@
     <link rel="modulepreload" href="message-preview.js" />
     <link rel="modulepreload" href="agent-tree.js" />
     <link rel="modulepreload" href="extension-ui.js" />
-    <link rel="modulepreload" href="needs-panel.js" />
+    <link rel="modulepreload" href="side-panel.js" />
     <link rel="modulepreload" href="vim.js" />
     <link rel="modulepreload" href="keys.js" />
     <link rel="modulepreload" href="shortcuts.js" />
@@ -1085,7 +1105,8 @@
                On = every assistant message shows its plain markdown source.
                Preference is persisted in localStorage and applies to every
                agent. Active state uses the base16-blue accent. -->
-          <!-- Shown while the agent has a needs document; toggles the panel. -->
+          <!-- Shown while the agent has a summary or needs document; toggles
+               the side panel. Reads "needs" when there is something it needs. -->
           <button id="agent-needs-btn" class="hidden text-xs px-2 py-1 rounded bg-base16-yellow/20 text-base16-yellow hover:bg-base16-yellow/30 cursor-pointer whitespace-nowrap" aria-pressed="false">needs</button>
           <button id="agent-raw-btn" class="text-xs px-2 py-1 rounded bg-base16-300/40 text-base16-500 hover:bg-base16-300/70 cursor-pointer" title="Toggle raw markdown view (applies to all assistant messages)">raw</button>
 
@@ -1196,8 +1217,8 @@
            right. The wrapper is the deck's positioning context, so the
            toasts always start just below the header whatever height it
            wraps to (the header gains a second row on narrow screens). -->
-      <!-- Transcript and, beside it, the agent's "needs" panel: its live
-           document of what it needs from you right now (needs-panel.js).
+      <!-- Transcript and, beside it, the side panel: the agent's live
+           summary and what it needs from you right now (side-panel.js).
            On narrow screens the panel overlays the transcript instead. -->
       <div class="relative flex-1 flex min-h-0">
       <div class="relative flex-1 flex flex-col min-h-0 min-w-0">
@@ -1220,14 +1241,26 @@
              the bg-tint strips run the full container width. -->
         <div id="messages" class="flex-1 overflow-y-auto px-0 py-2"></div>
       </div>
-        <aside id="needs-panel" class="hidden flex-none flex flex-col min-h-0 border-l border-base16-300/60 bg-base16-200/30" aria-label="what this agent needs from you">
-          <div class="flex-none flex items-center gap-2 px-4 py-2 border-b border-base16-300/60">
-            <span class="text-xs font-semibold uppercase tracking-wide text-base16-yellow">needs from you</span>
-            <span id="needs-updated" class="text-[10px] text-base16-500 truncate"></span>
-            <div class="flex-1"></div>
-            <button id="needs-close" class="text-xs px-1.5 py-0.5 rounded text-base16-500 hover:text-base16-700 hover:bg-base16-300/40 cursor-pointer" title="Hide this panel" aria-label="hide panel">✕</button>
-          </div>
-          <div id="needs-body" class="flex-1 min-h-0 overflow-y-auto px-4 py-3"></div>
+        <aside id="side-panel" class="hidden relative flex-none flex flex-col min-h-0 border-l border-base16-300/60 bg-base16-200/30" aria-label="this agent's summary and what it needs from you">
+          <div id="side-panel-resizer" role="separator" aria-orientation="vertical" aria-label="resize panel" tabindex="0" title="Drag to resize; double-click to reset"></div>
+          <section id="summary-section" class="hidden flex flex-col min-h-0" aria-label="summary">
+            <div class="flex-none flex items-center gap-2 px-4 py-2 border-b border-base16-300/60">
+              <span class="text-xs font-semibold uppercase tracking-wide text-base16-blue">summary</span>
+              <span id="summary-updated" class="text-[10px] text-base16-500 truncate"></span>
+              <div class="flex-1"></div>
+              <button class="side-panel-close text-xs px-1.5 py-0.5 rounded text-base16-500 hover:text-base16-700 hover:bg-base16-300/40 cursor-pointer" title="Hide this panel" aria-label="hide panel">✕</button>
+            </div>
+            <div id="summary-body" class="min-h-0 overflow-y-auto px-4 py-3"></div>
+          </section>
+          <section id="needs-section" class="hidden flex flex-col min-h-0" aria-label="what this agent needs from you">
+            <div class="flex-none flex items-center gap-2 px-4 py-2 border-b border-base16-300/60">
+              <span class="text-xs font-semibold uppercase tracking-wide text-base16-yellow">needs from you</span>
+              <span id="needs-updated" class="text-[10px] text-base16-500 truncate"></span>
+              <div class="flex-1"></div>
+              <button class="side-panel-close text-xs px-1.5 py-0.5 rounded text-base16-500 hover:text-base16-700 hover:bg-base16-300/40 cursor-pointer" title="Hide this panel" aria-label="hide panel">✕</button>
+            </div>
+            <div id="needs-body" class="min-h-0 overflow-y-auto px-4 py-3"></div>
+          </section>
         </aside>
       </div>
 

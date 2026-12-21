@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AgentNeedsStore, NEEDS_MAX_BYTES, needsGuidance, type AgentNeeds } from "../agent-needs.js";
+import { AgentNeedsStore, NEEDS_MAX_BYTES, needsGuidance, summaryGuidance, type AgentNeeds } from "../agent-needs.js";
 
 describe("AgentNeedsStore", () => {
   let dir: string;
@@ -78,5 +78,15 @@ describe("needsGuidance", () => {
     expect(text).toContain("`/data/needs/ab12.md`");
     expect(text).toMatch(/Never keep a record of earlier decisions/);
     expect(text).toMatch(/empty the file/);
+  });
+});
+
+describe("summaryGuidance", () => {
+  it("names the file and says to keep it current, not a log", () => {
+    const text = summaryGuidance("/data/summary/ab12.md");
+    expect(text).toContain("`/data/summary/ab12.md`");
+    expect(text).toMatch(/hasn't seen yet/);
+    expect(text).toMatch(/Never keep a log/);
+    expect(text).toMatch(/Empty the file/);
   });
 });
