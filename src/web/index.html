@@ -226,10 +226,11 @@
          room, an overlay over it where there isn't. */
       #side-panel { width: clamp(20rem, 38%, 40rem); max-width: calc(100% - 20rem); }
       #side-panel .md > :not(pre, table) { max-width: none; }
-      /* Each section takes its content's height and both shrink to fit;
-         with both showing, neither is squeezed below a few lines. */
+      /* A lone section takes its content's height. With both showing, they
+         split the panel's height evenly, each scrolling on its own. */
       #side-panel > section { flex: 0 1 auto; }
-      #side-panel.side-panel-both > section { min-height: 7rem; }
+      #side-panel.side-panel-both > section { flex: 1 1 0; }
+      #side-panel > section > [id$="-body"] { flex: 1 1 auto; }
       #side-panel > section + section { border-top: 1px solid rgb(var(--color-base16-300) / 0.6); }
       #side-panel-resizer {
         position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; z-index: 5;
