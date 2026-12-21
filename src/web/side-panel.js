@@ -26,6 +26,17 @@ export const MIN_TRANSCRIPT_WIDTH = 320;
 /** Whether the panel should be open when the user hasn't said: yes where
  *  there is room beside the transcript, no on narrow screens where it
  *  would cover it. */
+/** With both sections showing, which one (if either) should shrink to its
+ *  content: the one whose content fits in half the panel while the other's
+ *  doesn't. Otherwise (both fit, or neither does) they split it evenly.
+ *  Heights are the sections' natural heights, in px. */
+export function sectionToFit(panelHeight, summaryHeight, needsHeight) {
+  const half = panelHeight / 2;
+  if (summaryHeight <= half && needsHeight > half) return "summary";
+  if (needsHeight <= half && summaryHeight > half) return "needs";
+  return null;
+}
+
 export function defaultNeedsOpen(wide) {
   return wide;
 }
@@ -165,6 +176,25 @@ export class SidePanel {
     button.addEventListener("click", () => this.setOpen(!this.isOpen()));
     for (const b of closeButtons) b.addEventListener("click", () => this.setOpen(false));
     if (resizer) this.installResizer(resizer);
+    // Re-split the height when the panel or either document's rendered
+    // size changes (window resize, panel drag, images loading).
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => this.layout());
+      for (const el of [panel, summary.body, needs.body]) ro.observe(el);
+      this.resizeObserver = ro;
+    }
+  }
+
+  /** Split the panel's height between the two sections (see sectionToFit). */
+  layout() {
+    const both = this.panel.classList.contains("side-panel-both") && !this.panel.classList.contains("hidden");
+    let fit = null;
+    if (both) {
+      const natural = (s) => (s.section.firstElementChild?.offsetHeight ?? 0) + s.body.scrollHeight + 1;
+      fit = sectionToFit(this.panel.clientHeight, natural(this.summary), natural(this.needs));
+    }
+    this.panel.classList.toggle("side-panel-fit-summary", fit === "summary");
+    this.panel.classList.toggle("side-panel-fit-needs", fit === "needs");
   }
 
   /** Whether this agent currently needs anything from the user. */
@@ -219,6 +249,7 @@ export class SidePanel {
     this.panel.classList.toggle("side-panel-both", hasNeeds && hasSummary);
     this.summary.render(id, { open, flash: flashOn && flash === "summary" });
     this.needs.render(id, { open, flash: flashOn && flash === "needs" });
+    this.layout();
   }
 
   /** Drag the panel's left edge to resize it; the width is remembered.

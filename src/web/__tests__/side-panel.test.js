@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { SidePanel, formatNeedsTime, clampPanelWidth, MIN_PANEL_WIDTH } from "../side-panel.js";
+import { SidePanel, formatNeedsTime, clampPanelWidth, sectionToFit, MIN_PANEL_WIDTH } from "../side-panel.js";
 
 function memoryStorage() {
   const m = new Map();
@@ -217,5 +217,17 @@ describe("replying to the needs panel", () => {
     expect(btn.style.left).toBe("4px");
     btn.click();
     expect(onQuote).toHaveBeenCalledWith(expect.stringContaining("Can I delete the old bucket?"));
+  });
+});
+
+describe("sectionToFit", () => {
+  it.each([
+    [100, 600, "summary"],
+    [600, 100, "needs"],
+    [100, 200, null],
+    [500, 900, null],
+    [400, 401, "summary"],
+  ])("summary %i, needs %i in an 800px panel -> %s", (summaryHeight, needsHeight, expected) => {
+    expect(sectionToFit(800, summaryHeight, needsHeight)).toBe(expected);
   });
 });
