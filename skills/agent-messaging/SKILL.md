@@ -43,10 +43,11 @@ One call creates the agent and delivers the brief, signed by you like a
 then `pru send`: that's an extra tool call, and an extra model turn, for
 nothing.
 
-- **Don't pass `--model` unless you know the provider.** A host is usually
-  logged into one provider, and a model on any other one gives a child that
-  looks `running` but never processes a word. Omit it to inherit the host
-  default, or copy your own: `--model "$PI_PROVIDER/$PI_MODEL"`.
+- **Leave out `--model` unless you need a particular one.** A host is usually
+  logged into one provider, and it may not be the one your model name
+  suggests. Omit it to inherit the host default, or copy your own:
+  `--model "$PI_PROVIDER/$PI_MODEL"`. `pru launch` refuses a model whose
+  provider this host has no credentials for, and lists the models that work.
 - **Write the brief for someone with none of your context.** The helper
   starts with an empty conversation. Say what to do, where (repo, branch,
   paths), how you'll judge it done, and whether to report back. Long briefs
