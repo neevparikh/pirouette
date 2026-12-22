@@ -1322,7 +1322,31 @@ installQuoteReply(document.getElementById("summary-body"), quoteIntoInput, {
   rowSelector: "#summary-body",
   id: "summary-quote-btn",
   timing: quoteReply.timing,
+  onRemove: removeSummaryItem,
 });
+
+// The summary's ✕: delete that item from the agent's summary file. The
+// server's agent_summary broadcast then redraws the panel without it.
+async function removeSummaryItem(text, el) {
+  const agentId = sidePanel.selectedId;
+  if (!agentId) return;
+  el.classList.add("doc-removing");
+  try {
+    const res = await fetch(`/api/agents/${agentId}/summary/remove`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) {
+      el.classList.remove("doc-removing");
+      const data = await res.json().catch(() => ({}));
+      alert(`Couldn't remove that from the summary: ${data.error || res.statusText}`);
+    }
+  } catch (err) {
+    el.classList.remove("doc-removing");
+    alert(`Couldn't remove that from the summary: ${err}`);
+  }
+}
 
 // --- keyboard shortcuts (shortcuts.js) ---
 

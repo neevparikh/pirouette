@@ -1139,6 +1139,30 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
         return;
       }
 
+      // Remove one item from the agent's summary (the dashboard's ✕ on a
+      // block). `text` is the block's quote source; see
+      // AgentNeedsStore.removeBlock.
+      if (method === "POST" && sub === "/summary/remove") {
+        let body: { text?: unknown };
+        try {
+          body = JSON.parse(await readBody(req)) as { text?: unknown };
+        } catch {
+          error(res, 400, "Invalid JSON body");
+          return;
+        }
+        if (typeof body.text !== "string" || body.text.trim() === "" || body.text.length > 64 * 1024) {
+          error(res, 400, "text is required");
+          return;
+        }
+        try {
+          if (await agentManager.summary.removeBlock(agentId, body.text)) json(res, 200, { removed: true });
+          else error(res, 409, "That item is no longer in the summary");
+        } catch (err) {
+          error(res, 500, err instanceof Error ? err.message : String(err));
+        }
+        return;
+      }
+
       // Bash commands running in a tool call right now (GET), or move them
       // into the background so the tool call returns and the agent can
       // take the next message (POST; `pru bg`, the dashboard). Each one

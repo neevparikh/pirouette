@@ -220,6 +220,42 @@ describe("replying to the needs panel", () => {
   });
 });
 
+describe("removing from the summary", () => {
+  it("puts a remove button in the hovered item's right gutter that passes it the item", async () => {
+    const { installQuoteReply } = await import("../quote-reply.js");
+    const t = setup();
+    t.panel.setSelectedAgent("a");
+    t.panel.handleEnvelope(env("a", "- found A\n- found B"));
+    const body = t.$("body");
+    const onQuote = vi.fn();
+    const onRemove = vi.fn();
+    installQuoteReply(body, onQuote, { rowSelector: "#body", id: "summary-quote-btn", onRemove });
+    const remove = document.getElementById("summary-quote-btn-remove");
+    const item = [...body.querySelectorAll("[data-quote]")].find((el) => el.getAttribute("data-quote") === "- found B");
+    item.getBoundingClientRect = () => ({ top: 100, bottom: 120, left: 20, right: 380, width: 360, height: 20 });
+    body.getBoundingClientRect = () => ({ top: 0, bottom: 500, left: 4, right: 400, width: 396, height: 500 });
+    document.elementFromPoint = () => item;
+    body.dispatchEvent(new MouseEvent("mousemove", { clientX: 50, clientY: 110 }));
+    expect(remove.classList.contains("hidden")).toBe(false);
+    expect(remove.style.left).toBe("380px");
+    // Crossing the blank right of the text keeps it on this item.
+    document.elementFromPoint = () => body;
+    body.dispatchEvent(new MouseEvent("mousemove", { clientX: 390, clientY: 110 }));
+    expect(remove.classList.contains("hidden")).toBe(false);
+    remove.click();
+    expect(onRemove).toHaveBeenCalledWith("- found B", item);
+    expect(onQuote).not.toHaveBeenCalled();
+    expect(remove.classList.contains("hidden")).toBe(true);
+  });
+
+  it("has no remove button where removing isn't offered", async () => {
+    const { installQuoteReply } = await import("../quote-reply.js");
+    const t = setup();
+    installQuoteReply(t.$("body"), vi.fn(), { rowSelector: "#body", id: "plain-quote-btn" });
+    expect(document.getElementById("plain-quote-btn-remove")).toBeNull();
+  });
+});
+
 describe("sectionToFit", () => {
   it.each([
     [100, 600, "summary"],

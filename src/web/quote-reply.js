@@ -4,6 +4,8 @@
 // row's left gutter, and clicking the block or the button appends that
 // source to the message box as a `> ` blockquote. The same works in the
 // side panel (side-panel.js), whose section bodies are each one big "row".
+// Where blocks can be removed (the summary), a ✕ in the right gutter does
+// that.
 
 /** A block token's markdown source, ready to be quoted. */
 export function quoteSource(raw) {
@@ -95,6 +97,9 @@ export function createDoubleClickTiming(storage) {
   };
 }
 
+const REMOVE_ICON =
+  '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+
 const ICON =
   '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5 2.5 7.5l4 4"/><path d="M2.5 7.5h6a5 5 0 0 1 5 5"/></svg>';
 
@@ -102,15 +107,17 @@ const ICON =
  *    or the needs panel's body)
  *  @param {(text: string) => void} onQuote
  *  @param {{ storage?: Storage, rowSelector?: string, id?: string,
- *    timing?: ReturnType<typeof createDoubleClickTiming> }} [opts]
+ *    timing?: ReturnType<typeof createDoubleClickTiming>,
+ *    onRemove?: (text: string, el: HTMLElement) => void }} [opts]
  *    `rowSelector` names the element whose left padding is the button's
  *    gutter; pass `timing` from an earlier install to share it, so a
- *    double-click is only measured once.
+ *    double-click is only measured once. With `onRemove`, a second button
+ *    in the block's right gutter (`${id}-remove`) passes it the block.
  *  @returns {{ timing: ReturnType<typeof createDoubleClickTiming> }} */
 export function installQuoteReply(
   $messages,
   onQuote,
-  { storage, rowSelector = ".pi-row-assistant", id = "quote-reply-btn", timing: shared } = {},
+  { storage, rowSelector = ".pi-row-assistant", id = "quote-reply-btn", timing: shared, onRemove } = {},
 ) {
   const timing = shared ?? createDoubleClickTiming(storage);
   const btn = document.createElement("button");
@@ -122,23 +129,38 @@ export function installQuoteReply(
   btn.innerHTML = ICON;
   document.body.appendChild(btn);
 
+  let removeBtn = null;
+  if (onRemove) {
+    removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.id = `${id}-remove`;
+    removeBtn.className = "quote-reply-btn quote-remove-btn hidden";
+    removeBtn.title = "Remove this from the summary (deletes it from the agent's file)";
+    removeBtn.setAttribute("aria-label", "Remove from the summary");
+    removeBtn.innerHTML = REMOVE_ICON;
+    document.body.appendChild(removeBtn);
+  }
+  const buttons = removeBtn ? [btn, removeBtn] : [btn];
+  const onButton = (node) => !!node && buttons.some((b) => b === node || b.contains(node));
+
   let current = null;
   let pointer = null;
 
   function hide() {
     current?.classList.remove("quote-target");
     current = null;
-    btn.classList.add("hidden");
+    for (const b of buttons) b.classList.add("hidden");
   }
 
   function update() {
     const under = pointer && document.elementFromPoint(pointer.x, pointer.y);
-    if (under === btn || btn.contains(under)) return;
+    if (onButton(under)) return;
     let el = pointer && $messages.contains(under) ? quotableUnder(under, pointer.x, rowSelector) : null;
-    // On the way from the text to the button the pointer crosses the gutter.
+    // On the way from the text to a button the pointer crosses the gutter
+    // (and, to the remove button, the blank right of the text).
     if (!el && current?.isConnected && $messages.contains(under)) {
       const r = current.getBoundingClientRect();
-      if (pointer.y >= r.top && pointer.y < r.bottom && pointer.x < r.left) el = current;
+      if (pointer.y >= r.top && pointer.y < r.bottom && (pointer.x < r.left || removeBtn)) el = current;
     }
     if (!el) return hide();
     const row = el.closest(rowSelector);
@@ -153,6 +175,13 @@ export function installQuoteReply(
     btn.style.top = `${el.getBoundingClientRect().top}px`;
     btn.style.height = `${lineHeight}px`;
     btn.classList.remove("hidden");
+    if (removeBtn) {
+      const r = el.getBoundingClientRect();
+      removeBtn.style.left = `${r.right}px`;
+      removeBtn.style.top = `${r.top}px`;
+      removeBtn.style.height = `${lineHeight}px`;
+      removeBtn.classList.remove("hidden");
+    }
   }
 
   $messages.addEventListener("mousemove", (e) => {
@@ -162,11 +191,13 @@ export function installQuoteReply(
   // The transcript moves under a still pointer when it scrolls or re-renders.
   $messages.addEventListener("scroll", update, { passive: true });
   $messages.addEventListener("mouseleave", (e) => {
-    if (e.relatedTarget !== btn && !btn.contains(e.relatedTarget)) hide();
+    if (!onButton(e.relatedTarget)) hide();
   });
-  btn.addEventListener("mouseleave", (e) => {
-    if (!$messages.contains(e.relatedTarget)) hide();
-  });
+  for (const b of buttons) {
+    b.addEventListener("mouseleave", (e) => {
+      if (!$messages.contains(e.relatedTarget) && !onButton(e.relatedTarget)) hide();
+    });
+  }
 
   // A click on the text quotes its block. Not the click that ends a drag
   // selection, nor the first of a double-click (which selects a word), so
@@ -206,6 +237,15 @@ export function installQuoteReply(
         : "";
     const text = selected || current.getAttribute("data-quote");
     if (text) onQuote(text);
+  });
+  removeBtn?.addEventListener("mousedown", (e) => e.preventDefault());
+  removeBtn?.addEventListener("click", () => {
+    if (current && !current.isConnected) update();
+    const el = current;
+    const text = el?.getAttribute("data-quote");
+    if (!text) return;
+    hide();
+    onRemove(text, el);
   });
   return { timing };
 }
