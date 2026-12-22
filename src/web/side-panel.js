@@ -9,7 +9,9 @@
 // changes; empty markdown means there is nothing to show, and that section
 // hides. The panel hides when both are empty. Blocks are quotable like the
 // agent's messages: app.js installs quote-reply on both bodies, so clicking
-// an item starts a reply to it. Its left edge can be dragged to resize it.
+// an item starts a reply to it. A summary item's ✕ deletes it from the
+// agent's file (AgentNeedsStore.removeBlock). Its left edge can be dragged
+// to resize it.
 
 import { renderMessageMarkdown } from "./message-markdown.js";
 import { escHtml } from "./render.js";
