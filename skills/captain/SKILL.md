@@ -169,7 +169,8 @@ you did.
 ## Finishing up
 
 - When a crew agent's work is merged or abandoned, `pru archive <id> --stop`
-  it.
+  it. That takes any agents nested under it along, so first `pru reparent`
+  the ones still working.
 - Cancel watches you no longer need (`pru watch rm <id>`).
 - When the whole area is done, give the user a final summary: what
   shipped (PR links), what was dropped and why, and any follow-ups.

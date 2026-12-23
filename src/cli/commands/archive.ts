@@ -8,7 +8,10 @@
  *  is on. Nothing is deleted, so `pru unarchive` puts it back exactly as
  *  it was. Use `pru rm` when you actually want the chat gone.
  *
- *  `--stop` archives *and* stops the agent, which is what "I'm finished
+ *  Archiving takes every chat nested under this one in the chat list
+ *  along, to any depth. Unarchiving brings back only the chat named.
+ *
+ *  `--stop` archives *and* stops the agents, which is what "I'm finished
  *  with this chat" usually means: the transcript stays readable, but no
  *  session is left running behind the archive where nobody will think to
  *  look for it.
@@ -23,6 +26,9 @@ import { selfAgentRef } from "./handoff.js";
 /** Response shape of POST /api/agents/:id/archive. */
 interface ArchiveResult {
   archived: boolean;
+  /** Agents nested under this one that were archived with it. Missing from
+   *  servers that predate archiving whole trees. */
+  nested?: { id: string; name: string }[];
 }
 
 /** Resolve the agent a command targets: the argument, or whoever is
@@ -46,27 +52,37 @@ export async function archive(
 ): Promise<void> {
   const agent = resolveAgent(agentRef, "archive");
 
+  let nested: { id: string; name: string }[];
   try {
-    await apiPost<ArchiveResult>(`/api/agents/${agent}/archive`, { archived: true });
+    const result = await apiPost<ArchiveResult>(`/api/agents/${agent}/archive`, { archived: true });
+    nested = result.nested ?? [];
   } catch (err) {
     console.error(`✗ failed to archive agent: ${err instanceof Error ? err.message : err}`);
     process.exit(1);
   }
   console.log(`✓ agent ${agent} archived`);
+  if (nested.length > 0) {
+    console.log(`  along with ${nested.length} nested under it:`);
+    for (const a of nested) console.log(`    ${a.id}  ${a.name}`);
+  }
 
   // Stop last, and only when asked. The archive flag is already saved by
   // this point, so a failed stop leaves the chat archived-but-running
   // rather than losing the archive. Stopping an agent that is archiving
-  // *itself* also kills the shell this command runs in, so nothing after
-  // the request is guaranteed to print.
+  // *itself* also kills the shell this command runs in, so it goes after
+  // the nested ones, and nothing after its request is guaranteed to print.
   if (opts.stop) {
-    try {
-      await apiPost(`/api/agents/${agent}/stop`);
-      console.log("  and stopped it.");
-    } catch (err) {
-      console.error(`✗ archived, but failed to stop: ${err instanceof Error ? err.message : err}`);
-      process.exit(1);
+    let failed = false;
+    for (const ref of [...nested.map((a) => a.id), agent]) {
+      try {
+        await apiPost(`/api/agents/${ref}/stop`);
+      } catch (err) {
+        failed = true;
+        console.error(`✗ archived, but failed to stop ${ref}: ${err instanceof Error ? err.message : err}`);
+      }
     }
+    if (failed) process.exit(1);
+    console.log(nested.length > 0 ? "  and stopped them all." : "  and stopped it.");
   } else {
     console.log(
       "  the agent is otherwise untouched (still running, if it was) — " +

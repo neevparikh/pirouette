@@ -123,4 +123,27 @@ describe("agent trees in the chat list", () => {
     expect(shown()).toEqual(["crew", "helper", "loner"]);
     expect(row("crew").dataset.agentDepth).toBe("0");
   });
+
+  it("archives the chats nested under an archived one, and puts them back if that fails", async () => {
+    broadcast({ kind: "agent_updated", agentId: "captain", agent: { archived: false } });
+    broadcast({ kind: "agent_updated", agentId: "helper", agent: { launchedBy: "crew" } });
+    expect(shown()).toEqual(["captain", "crew", "helper", "loner"]);
+    const button = () => document.querySelector('[data-agent-archive="captain"]');
+    expect(button().title).toBe("archive this chat and the 2 chats under it");
+
+    vi.stubGlobal("alert", vi.fn());
+    fetch.mockImplementationOnce(async () => ({ ok: false, json: async () => ({ error: "boom" }) }));
+    button().click();
+    expect(shown()).toEqual(["loner"]);
+    await vi.waitFor(() => expect(shown()).toEqual(["captain", "crew", "helper", "loner"]));
+    expect(alert).toHaveBeenCalledWith("boom");
+
+    // The shortcut skips the chats that are going away too.
+    row("captain").querySelector("[data-agent-id]").click();
+    document.getElementById("message-input").dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyA", altKey: true, shiftKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(shown()).toEqual(["loner"]);
+    expect(location.hash).toContain("loner");
+  });
 });

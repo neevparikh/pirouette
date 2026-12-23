@@ -326,6 +326,10 @@ there. Archiving hides a chat from the dashboard's chat list (and from
 branch and its session files all stay exactly as they are, and the
 transcript stays readable behind the dashboard's *show archived* toggle.
 
+Archiving a chat also archives every chat nested under it in the chat list,
+to any depth, whichever project they are in. `--stop` stops all of them.
+Unarchiving brings back only the chat you name.
+
 ```bash
 pru archive <agent>          # tuck it away; the agent keeps running
 pru archive <agent> --stop   # ...and stop it, the usual "I'm done here"
@@ -699,9 +703,9 @@ its row shows how many it hides (`+3`, green while any of them is working,
 red if one has failed), and the ▸ beside it opens one level. Opening a chat
 some other way (a link, a question it asks you) opens the trees above it.
 A launched agent stays under its launcher even when it works in a different
-project, with that project's name beside it. Archiving a launcher moves its
-live agents up to the top level, where they stay even with archived chats
-showing; a handoff gives them, and the outgoing agent's place in the tree,
+project, with that project's name beside it. Archiving a chat archives the whole
+tree under it. A chat brought back while its launcher stays archived is
+listed at the top level. A handoff gives the launched agents, and the outgoing agent's place in the tree,
 to the successor. Agents launched before this was
 recorded stay at the top level.
 

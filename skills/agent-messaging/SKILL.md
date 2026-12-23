@@ -122,7 +122,8 @@ captain skill.
 - Don't message an agent to do something in *your* worktree: agents work in
   their own worktrees, and two agents editing the same checkout will trip
   over each other. The exception is `pru handoff` (see the handoff skill).
-- If you're done with a helper, `pru archive <id> --stop` it.
+- If you're done with a helper, `pru archive <id> --stop` it. This also
+  archives and stops every agent nested under it.
 
 ## Getting the user's attention
 

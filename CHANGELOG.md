@@ -9,6 +9,12 @@ follow [SemVer](https://semver.org).
 
 ### Added
 
+- **Archiving a chat archives everything nested under it.** From the
+  dashboard's ✕, Alt+Shift+A or `pru archive`, the chats under it in the
+  chat list go with it, to any depth, instead of moving up to the top
+  level. `pru archive --stop` stops them too. Unarchiving brings back only
+  the chat you pick, and a handoff still passes its chats to the successor.
+
 - **`pru reparent` and `pru launch --under`.** Move chats under a
   different agent in the chat list, or to the top level with `--top`, and
   nest a new agent under someone other than its launcher. For a captain

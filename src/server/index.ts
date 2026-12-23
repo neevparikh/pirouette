@@ -35,6 +35,7 @@ import { saveUpload, UploadError } from "./uploads.js";
 import { sendCompressible, StaticFileCache } from "./http-body.js";
 import { UiVersionWatcher } from "./ui-version.js";
 import type {
+  AgentConfig,
   CreateAgentRequest,
   CreateProjectRequest,
   DeleteAgentOptions,
@@ -1493,7 +1494,9 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
       // Archive / unarchive an agent. Archived agents stay on disk and
       // remain fully functional; the dashboard just hides them from the
       // default listing so long-running / finished chats can be tucked
-      // away. Body: { archived: boolean } (defaults to true).
+      // away. Body: { archived: boolean } (defaults to true). Archiving
+      // takes every agent nested under this one along, and the response
+      // lists those in `nested`; unarchiving affects only this one.
       if (method === "POST" && sub === "/archive") {
         try {
           if (!agentManager.getAgent(agentId)) {
@@ -1510,16 +1513,25 @@ export async function runServer(opts: RunServerOptions = {}): Promise<ServerHand
               /* ignore bad body; default to archiving */
             }
           }
-          agentManager.setArchived(agentId, archived);
-          const updated = agentManager.getAgent(agentId);
-          if (updated) {
+          let changed: AgentConfig[];
+          if (archived) {
+            changed = agentManager.archiveTree(agentId);
+          } else {
+            agentManager.setArchived(agentId, false);
+            const updated = agentManager.getAgent(agentId);
+            changed = updated ? [updated] : [];
+          }
+          for (const agent of changed) {
             broadcast({
               kind: "agent_updated",
-              agentId,
-              agent: { ...updated, running: agentManager.isRunning(agentId) },
+              agentId: agent.id,
+              agent: { ...agent, running: agentManager.isRunning(agent.id) },
             });
           }
-          json(res, 200, { archived });
+          const nested = changed
+            .filter((agent) => agent.id !== agentId)
+            .map(({ id, name }) => ({ id, name }));
+          json(res, 200, { archived, nested });
         } catch (err) {
           error(res, 500, err instanceof Error ? err.message : String(err));
         }
