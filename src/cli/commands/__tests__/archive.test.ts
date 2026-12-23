@@ -68,6 +68,20 @@ describe("archive", () => {
     ]);
   });
 
+  it("stops the agents archived with it first, itself last", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push({ url, body: undefined });
+      return new Response(
+        JSON.stringify({ archived: true, nested: [{ id: "b1", name: "crew" }, { id: "c1", name: "helper" }] }),
+        { status: 200 },
+      );
+    });
+    await archive("a1", { stop: true });
+    expect(calls.map((c) => c.url.replace(/^.*agents\//, ""))).toEqual([
+      "a1/archive", "b1/stop", "c1/stop", "a1/stop",
+    ]);
+  });
+
   it("doesn't stop an agent it failed to archive", async () => {
     failing = (url) => url.endsWith("/archive");
     await expect(archive("a1b2c3d4", { stop: true })).rejects.toThrow("exit 1");

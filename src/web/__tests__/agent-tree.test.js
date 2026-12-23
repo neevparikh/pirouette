@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ancestorIds, buildAgentForest, descendants, flattenTree } from "../agent-tree.js";
+import { ancestorIds, buildAgentForest, descendants, flattenTree, nestedAgents } from "../agent-tree.js";
 
 const agent = (id, extra = {}) => ({ id, name: id, ...extra });
 const names = (rows) => rows.map((r) => `${"  ".repeat(r.depth)}${r.agent.id}`);
@@ -59,6 +59,23 @@ describe("buildAgentForest", () => {
       ["x", "y", "self"],
     );
     expect(rows.map((r) => r.agent.id).sort()).toEqual(["self", "x", "y"]);
+  });
+});
+
+describe("nestedAgents", () => {
+  const nested = (agents, id) => nestedAgents(agents, id).map((a) => a.id);
+
+  it("lists everything under an agent, to any depth", () => {
+    expect(nested(swarm, "captain")).toEqual(["crew-a", "helper", "crew-b"]);
+    expect(nested(swarm, "crew-a")).toEqual(["helper"]);
+    expect(nested(swarm, "loner")).toEqual([]);
+    expect(nested(swarm, "nobody")).toEqual([]);
+  });
+
+  it("leaves out what the list draws at the top level, below an archived agent", () => {
+    const agents = swarm.map((a) => (a.id === "crew-a" ? { ...a, archived: true } : a));
+    expect(nested(agents, "captain")).toEqual(["crew-b"]);
+    expect(nested(agents, "crew-a")).toEqual([]);
   });
 });
 

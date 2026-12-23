@@ -82,3 +82,39 @@ describe("AgentManager.setLauncher", () => {
     expect(handle.config.launchedBy).toBe("aaaa0001");
   });
 });
+
+describe("AgentManager.archiveTree", () => {
+  it("archives an agent and everything nested under it, and nothing else", async () => {
+    const { manager, stateManager, put } = await makeManager();
+    put("root");
+    put("crew", "root");
+    put("helper", "crew");
+    stateManager.putAgent({ ...put("fork"), parentAgentId: "helper" });
+    put("sibling");
+
+    expect(manager.archiveTree("root").map((a) => [a.id, a.archived])).toEqual([
+      ["root", true], ["crew", true], ["helper", true], ["fork", true],
+    ]);
+    expect(stateManager.getAgents().filter((a) => !a.archived).map((a) => a.id)).toEqual(["sibling"]);
+    expect(manager.archiveTree("root")).toEqual([]);
+  });
+
+  it("leaves live agents under an archived one alone, since they show at the top level", async () => {
+    const { manager, stateManager, put } = await makeManager();
+    put("root");
+    put("crew", "root");
+    put("helper", "crew");
+    manager.setArchived("crew", true);
+
+    expect(manager.archiveTree("root").map((a) => a.id)).toEqual(["root"]);
+    expect(manager.archiveTree("crew")).toEqual([]);
+    expect(stateManager.getAgent("helper")?.archived).toBeFalsy();
+  });
+
+  it("terminates on a loop", async () => {
+    const { manager, put } = await makeManager();
+    put("x", "y");
+    put("y", "x");
+    expect(manager.archiveTree("x").map((a) => a.id)).toEqual(["x", "y"]);
+  });
+});

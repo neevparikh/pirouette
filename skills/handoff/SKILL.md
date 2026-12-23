@@ -38,6 +38,9 @@ list. Archive yourself instead:
 pru archive --stop    # hides this chat and stops you; nothing is deleted
 ```
 
+This also archives and stops every agent nested under you. If one is still
+working, wait for it, or move it out first with `pru reparent <id> --top`.
+
 ## Before you hand off
 
 1. **Make the worktree tell the story.** Commit what's finished, push it,

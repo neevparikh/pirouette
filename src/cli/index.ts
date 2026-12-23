@@ -283,10 +283,10 @@ program
 program
   .command("archive [agent]")
   .description(
-    "Archive a chat: hide it from the dashboard's chat list, keeping the agent, " +
-      "its worktree and its transcript. Defaults to the agent running the command.",
+    "Archive a chat and every chat nested under it: hide them from the dashboard's " +
+      "chat list, keeping the agents, their worktrees and their transcripts. Defaults to the agent running the command.",
   )
-  .option("-s, --stop", "Also stop the agent (archiving alone leaves it running)")
+  .option("-s, --stop", "Also stop the archived agents (archiving alone leaves them running)")
   .action(archive);
 
 program

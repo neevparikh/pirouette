@@ -915,6 +915,34 @@ export class AgentManager {
     if (handle) handle.config.archived = !!archived;
   }
 
+  /** Archive an agent and every agent nested under it in the chat list, to
+   *  any depth. Returns the ones this call archived, `id` first.
+   *
+   *  "Nested" is what the sidebar draws (buildAgentForest in
+   *  src/web/agent-tree.js): under the launcher, else the agent it was
+   *  forked from, and never a live agent under an archived one. So the walk
+   *  stops at archived agents, and re-archiving an archived agent does
+   *  nothing. */
+  archiveTree(id: string): AgentConfig[] {
+    const childrenOf = new Map<string, AgentConfig[]>();
+    for (const agent of this.stateManager.getAgents()) {
+      const parentId = agent.launchedBy ?? agent.parentAgentId;
+      if (!parentId) continue;
+      const siblings = childrenOf.get(parentId);
+      if (siblings) siblings.push(agent);
+      else childrenOf.set(parentId, [agent]);
+    }
+    const done: AgentConfig[] = [];
+    const visit = (agent: AgentConfig | undefined): void => {
+      if (!agent || agent.archived || done.some((a) => a.id === agent.id)) return;
+      done.push(agent);
+      childrenOf.get(agent.id)?.forEach(visit);
+    };
+    visit(this.stateManager.getAgent(id));
+    for (const agent of done) this.setArchived(agent.id, true);
+    return done.map((agent) => this.stateManager.getAgent(agent.id) ?? agent);
+  }
+
   /** Pull a chat back out of the archive because the user just did
    *  something that proves they're still using it (today: sent a message).
    *

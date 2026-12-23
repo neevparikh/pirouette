@@ -50,6 +50,22 @@ export function descendants(node) {
   return node.children.flatMap((child) => [child.agent, ...descendants(child)]);
 }
 
+/** The unarchived agents nested under agent `id` in the chat list, depth
+ *  first: the ones archiving it archives too. An archived agent has none,
+ *  since the list never nests a live agent under it. The server's
+ *  AgentManager.archiveTree picks the same ones. */
+export function nestedAgents(agents, id) {
+  const find = (nodes) => {
+    for (const node of nodes) {
+      const hit = node.agent.id === id ? node : find(node.children);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const node = find(buildAgentForest(agents.filter((a) => !a.archived)));
+  return node ? descendants(node) : [];
+}
+
 /** The rows to draw for one tree, top to bottom. Children of a node whose id
  *  isn't in `expanded` are left out; that node's row carries them in
  *  `hidden` instead, so it can summarize what it is hiding. `parent` is the

@@ -36,7 +36,7 @@ import {
 import { renderMessageMarkdown } from "./message-markdown.js";
 import { appendQuote, installQuoteReply } from "./quote-reply.js";
 import { syncMessagePreviews } from "./message-preview.js";
-import { ancestorIds, buildAgentForest, descendants, flattenTree } from "./agent-tree.js";
+import { ancestorIds, buildAgentForest, descendants, flattenTree, nestedAgents } from "./agent-tree.js";
 import { ExtensionUISurface } from "./extension-ui.js";
 import { SidePanel } from "./side-panel.js";
 import { VimMode } from "./vim.js";
@@ -1384,13 +1384,16 @@ function stepProject(delta) {
     ?.scrollIntoView?.({ block: "nearest" });
 }
 
-/** Archive the open chat and move on to the one below it (above, at the
- *  end of the list), or bring it back if it is already archived. */
+/** Archive the open chat, with the chats nested under it, and move on to the
+ *  one below them (above, at the end of the list), or bring it back if it is already archived. */
 function toggleArchiveFromKeyboard() {
   const agent = agents.find((a) => a.id === selectedAgentId);
   if (!agent) return;
   if (agent.archived) return void setAgentArchived(agent.id, false);
-  const ids = [...$agentList.querySelectorAll("[data-agent-id]")].map((b) => b.dataset.agentId);
+  const nested = new Set(nestedAgents(agents, agent.id).map((a) => a.id));
+  const ids = [...$agentList.querySelectorAll("[data-agent-id]")]
+    .map((b) => b.dataset.agentId)
+    .filter((id) => !nested.has(id));
   const next = adjacent(ids, agent.id, 1) ?? adjacent(ids, agent.id, -1);
   void setAgentArchived(agent.id, true);
   if (next) openChatFromKeyboard(next);
@@ -2454,6 +2457,9 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
   // archive/unarchive toggles that appear on hover. Archived chats are
   // dimmed so it's clear they're tucked away.
   const archiveLabel = a.archived ? "unarchive" : "archive";
+  const nestedCount = hasChildren ? nestedAgents(agents, a.id).length : 0;
+  const archiveScope =
+    nestedCount > 0 ? ` and the ${nestedCount} chat${nestedCount === 1 ? "" : "s"} under it` : "";
   const archiveGlyph = a.archived ? "↩" : "✕";
   const dimClass = a.archived ? "opacity-50" : "";
   return `
@@ -2495,8 +2501,8 @@ function renderAgentRow(a, row = {}, sectionProject = a.projectName) {
         class="flex-none px-1.5 py-1 text-xs text-base16-500 hover:text-base16-orange cursor-pointer md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"
         data-agent-archive="${a.id}"
         data-archived="${a.archived ? "1" : "0"}"
-        title="${archiveLabel} this chat"
-        aria-label="${archiveLabel} chat"
+        title="${archiveLabel} this chat${archiveScope}"
+        aria-label="${archiveLabel} chat${archiveScope}"
       >${archiveGlyph}</button>`}
     </div>
   `;
@@ -2659,14 +2665,19 @@ function renderAgentList() {
   });
 }
 
-/** Toggle a chat's archived flag via the server. Optimistically updates
- *  the local record so the UI reacts immediately; the WS `agent_updated`
+/** Toggle a chat's archived flag via the server. Archiving takes the chats
+ *  nested under it along; unarchiving brings back only the chat itself.
+ *  Optimistically updates the local records so the UI reacts immediately; the WS `agent_updated`
  *  broadcast keeps other tabs in sync. */
 async function setAgentArchived(id, archived) {
   if (isPendingChat(id)) return;
-  const agent = agents.find((a) => a.id === id);
-  if (agent) agent.archived = archived;
-  renderAgentList();
+  const ids = new Set([id, ...(archived ? nestedAgents(agents, id).map((a) => a.id) : [])]);
+  // By id, since a WS update replaces the records while the request is out.
+  const mark = (value) => {
+    for (const a of agents) if (ids.has(a.id)) a.archived = value;
+    renderAgentList();
+  };
+  mark(archived);
   try {
     const res = await fetch(`/api/agents/${id}/archive`, {
       method: "POST",
@@ -2677,12 +2688,10 @@ async function setAgentArchived(id, archived) {
       const data = await res.json().catch(() => ({}));
       alert(data.error || "Failed to update archive state");
       // Revert optimistic change on failure.
-      if (agent) agent.archived = !archived;
-      renderAgentList();
+      mark(!archived);
     }
   } catch (err) {
-    if (agent) agent.archived = !archived;
-    renderAgentList();
+    mark(!archived);
     alert("Failed to update archive state: " + err.message);
   }
 }
